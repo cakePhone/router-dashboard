@@ -2,7 +2,7 @@
   let {
     enabled = false,
     target = '.liquid-target',
-    snapshot = '.ambient',
+    snapshot = '.background',
   }: { enabled?: boolean; target?: string; snapshot?: string } = $props();
 
   interface Lens {
@@ -49,6 +49,22 @@
     });
   }
 
+  async function waitForSnapshotImage(selector: string): Promise<void> {
+    const root = document.querySelector(selector);
+    const image = root?.querySelector('img');
+    if (!image || image.complete) return;
+
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 6_000);
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      image.addEventListener('load', done, { once: true });
+      image.addEventListener('error', done, { once: true });
+    });
+  }
+
   $effect(() => {
     if (!enabled) {
       document.documentElement.dataset.glass = 'off';
@@ -68,6 +84,9 @@
     (async () => {
       try {
         await loadScript();
+        if (cancelled) return;
+
+        await waitForSnapshotImage(snapshot);
         if (cancelled) return;
 
         const liquidGL = (window as Window & { liquidGL?: LiquidGL }).liquidGL;

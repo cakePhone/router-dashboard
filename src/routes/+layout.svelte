@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import '../app.css';
   import favicon from '../lib/assets/favicon.svg';
-  import AmbientBackground from '../lib/components/AmbientBackground.svelte';
+  import Background from '../lib/components/Background.svelte';
   import LiquidGlass from '../lib/components/LiquidGlass.svelte';
   import MobileNav from '../lib/components/MobileNav.svelte';
   import Sidebar from '../lib/components/Sidebar.svelte';
@@ -66,7 +66,7 @@
 </svelte:head>
 
 <div class="app-shell" data-mode={data.app.mode}>
-  <AmbientBackground />
+  <Background image={data.background} />
   <Sidebar mode={data.app.mode} routerHost={data.app.routerHost} />
   <div class="app-main">
     <Topbar {section} mode={data.app.mode} {glassEnabled} onToggleGlass={toggleGlass} />

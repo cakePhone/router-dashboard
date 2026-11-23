@@ -133,6 +133,14 @@ export interface PublicConfig {
 	passwordConfigured: boolean;
 }
 
+export interface BackgroundImage {
+	url: string;
+	color: string;
+	photographer: string;
+	photographerUrl: string;
+	unsplashUrl: string;
+}
+
 export interface UssdResult {
 	response: string;
 }

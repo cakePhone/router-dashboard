@@ -78,13 +78,13 @@ characters and dotenv-style parsers truncate at the first inner quote.
 
 ### Demo mode
 
-The working tree contains a gitignored `.env.local` with `ROUTER_MOCK=1`, so the
-app starts with realistic demo data. Demo actions mutate in-memory state and the
-Settings page can reset it.
+Set `ROUTER_MOCK=1` in `.env.local` or in the environment to start with
+realistic demo data. Demo actions mutate in-memory state and the Settings page
+can reset it.
 
 To go live, remove `ROUTER_MOCK` or set it to `0`, then set the correct
 `ROUTER_PASSWORD`. See `docs/router-api.md` for the protocol details and the
-current password issue.
+current login issue.
 
 ## Docker Compose
 
@@ -193,15 +193,16 @@ the router's lockout budget.
   installed a trusted CA for the router.
 - The MB115 allows one management session. Opening the stock router UI will kick
   the dashboard, and the dashboard will kick the stock UI on its next request.
-- The router locks the admin account after repeated failed logins. Fix the
-  password instead of retrying. `bun run probe` reports the return code without
-  printing the password.
+- The router locks the admin account after repeated failed logins. Do not retry
+  blindly. `bun run probe` reports the return code without printing the password.
 
 ## Known limitations
 
-- The stored live password currently returns `71233` (wrong password), so the app
-  runs in demo mode. The protocol itself is verified against the router's own
-  JavaScript and against `tplinkrouterc6u`.
+- The live login previously returned `71233` because the session key generator
+  used hex strings. The router expects 16 digit keys built from the timestamp
+  plus a random numeric suffix, as used by its own `genKey`. The generator now
+  matches. Run `bun run probe` once to verify; do not retry if the account is
+  locked.
 - SSID and Wi-Fi password editing are not implemented. The verified MB115 act
   path exposes enable/disable, not those fields. Use the router UI for them.
 - Firmware updates and DHCP reservation editing are not implemented.

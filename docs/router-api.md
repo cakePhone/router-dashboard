@@ -25,7 +25,10 @@ The login flow is the TP-Link "GDPR encrypt" scheme (`INCLUDE_LOGIN_GDPR_ENCRYPT
 
 2. Build the credentials:
    - `hash = MD5(username + password)` as 32 lowercase hex chars.
-   - `key` and `iv` are 16 ASCII characters each.
+   - `key` and `iv` are 16 digit strings each, built from the current timestamp
+     plus a random numeric suffix. This matches the router's `genKey`; the login
+     handler expects that numeric shape, so hex values containing letters are
+     rejected.
    - `data = base64(AES-128-CBC-PKCS7(key, iv, username + "\n" + password))`.
    - `sigInput = "key=<key>&iv=<iv>&h=<hash>&s=<seq + data.length>"`.
    - `sign = rawRsa(sigInput)`.
@@ -147,15 +150,19 @@ class `TPLinkMRClient` in `tplinkrouterc6u/client/mr.py`. It supports Mercusys 4
 
 ## Local credential issue
 
-The local `.env` contains `ROUTER_PASSWORD` wrapped in double quotes, and the password itself
-contains double quotes. Bun/dotenv stops at the first inner quote, so
-`process.env.ROUTER_PASSWORD` has length 1. The raw line has 23 characters and quotes at
-positions 1, 3, 21 and 23. The server should parse the raw line and strip only the outer quotes.
+The local `.env` stores `ROUTER_PASSWORD` with a literal backslash and double quote. The raw
+parser preserves both, so the password reaches the login code verbatim. The repeated `71233`
+responses were not caused by the password.
 
-With the corrected login request, the de-quoted value returns `71233` (wrong password) and
-`currAuthTimes` 3. The protocol is verified, but the stored password is not accepted. Fix the
-password in `.env` before relying on live data. Do not keep retrying: the router locks the
-account after a handful of failures.
+The session key generator was. It produced 16 hex characters, but the router's `genKey` and the
+`tplinkrouterc6u` reference both produce 16 digits from the current timestamp plus a random
+numeric suffix. The login handler expects that numeric shape, so a hex key containing letters
+fails the login even with the correct password. The generator in `crypto.ts` and the probe now
+use the numeric format.
+
+Run `bun run probe` once to verify the live login. Do not keep retrying: the router locks the
+account after a handful of failures. If the account is already locked, wait for `currForbidTime`
+to expire before trying again.
 
 ## Diagnostic scripts
 

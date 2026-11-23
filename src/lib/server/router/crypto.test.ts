@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
 	aesDecrypt,
 	aesEncrypt,
+	createSessionKeys,
 	loginSignature,
 	md5Hex,
 	modPow,
@@ -28,6 +29,13 @@ const VECTOR = {
 describe('router crypto', () => {
 	it('matches a known MD5 vector', () => {
 		expect(md5Hex('abc')).toBe('900150983cd24fb0d6963f7d28e17f72');
+	});
+
+	it('generates 16 digit session keys like the router', () => {
+		const keys = createSessionKeys();
+
+		expect(keys.key).toMatch(/^\d{16}$/);
+		expect(keys.iv).toMatch(/^\d{16}$/);
 	});
 
 	it('matches the router hash for the test credentials', () => {

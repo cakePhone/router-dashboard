@@ -20,8 +20,9 @@ const tls = { rejectUnauthorized: false };
 
 const testUser = 'admin';
 const testPass = 'test-password-123';
-const key = '0123456789abcdef';
-const iv = 'fedcba9876543210';
+// The router's genKey produces 16 digits, so verify with that shape.
+const key = '1699999999999999';
+const iv = '1699999999999998';
 
 function modPow(baseValue: bigint, exp: bigint, mod: bigint): bigint {
 	let result = 1n;

@@ -10,7 +10,7 @@
  *
  * Usage: NODE_TLS_REJECT_UNAUTHORIZED=0 bun scripts/router-probe.ts
  */
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 function rawEnv(key: string): string | undefined {
@@ -54,8 +54,12 @@ type Act = {
 	attrs?: string[];
 };
 
-const key = randomBytes(16).toString('hex').slice(0, 16);
-const iv = randomBytes(16).toString('hex').slice(0, 16);
+function sessionKey(): string {
+	return `${Date.now()}${Math.floor(Math.random() * 900_000_000) + 100_000_000}`.slice(0, 16);
+}
+
+const key = sessionKey();
+const iv = sessionKey();
 const hash = createHash('md5')
 	.update(user + pass)
 	.digest('hex');

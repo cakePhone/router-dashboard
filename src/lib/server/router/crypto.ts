@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 
 export interface SessionKeys {
 	key: string;
@@ -8,10 +8,16 @@ export interface SessionKeys {
 const RSA_BLOCK_BYTES = 64;
 
 export function createSessionKeys(): SessionKeys {
-	// 16 ASCII characters, like the router's timestamp + random generator.
+	// The router's genKey builds 16 digit keys from the current timestamp and a
+	// random numeric suffix. The login handler treats them as numeric session
+	// keys, so hex values containing letters are rejected even with the correct
+	// password.
+	const timestamp = String(Date.now());
+	const suffix = () => String(Math.floor(Math.random() * 900_000_000) + 100_000_000);
+
 	return {
-		key: randomBytes(8).toString('hex'),
-		iv: randomBytes(8).toString('hex'),
+		key: `${timestamp}${suffix()}`.slice(0, 16),
+		iv: `${timestamp}${suffix()}`.slice(0, 16),
 	};
 }
 

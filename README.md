@@ -14,8 +14,9 @@ management and polling. The router's UI never loads in your browser.
 - **SMS page** with inbox, unread filter, search, send, mark read, delete and a USSD console.
 - **Settings page** with safe Wi-Fi toggles, reboot, session reset, health checks and read-only router details.
 - **Live updates** over Server-Sent Events, with the initial render fully server-side.
-- **Demo mode** with realistic mock data, so the UI is usable before the live password is fixed.
-- **Liquid glass shell** powered by [liquidGL](https://liquidgl.naughtyduk.com), with a CSS glass fallback and automatic opt-out on narrow screens or reduced motion.
+- **Demo mode** with realistic mock data for development and UI work.
+- **Apple-inspired liquid glass** powered by [liquidGL](https://liquidgl.naughtyduk.com) on the navigation and panels, with a CSS glass fallback and automatic opt-out on narrow screens or reduced motion.
+- **Daily Unsplash background** with per-day caching, photographer attribution and a static gradient fallback.
 - **Typed router client** with a serialized request queue, cookie jar, re-login and a wrong-password cooldown.
 
 ## Stack
@@ -29,6 +30,7 @@ management and polling. The router's UI never loads in your browser.
 | Tests                     | Vitest 5 via `vite-plus/test`                    |
 | Icons                     | `lucide-svelte`                                  |
 | Glass effect              | liquidGL v3.0.0, vendored under `static/vendor/` |
+| Design language           | Apple HIG inspired, SF system font stack         |
 
 The dev server, type check, tests and production build all run under Bun. No
 system Node installation is required.
@@ -70,6 +72,8 @@ PORT=3000
 # ROUTER_TIMEOUT_MS=15000
 # ROUTER_SESSION_TTL_MS=120000
 # ROUTER_SNAPSHOT_TTL_MS=2500
+# UNSPLASH_ACCESS_KEY=your-unsplash-access-key
+# UNSPLASH_QUERY=abstract
 ```
 
 `ROUTER_PASSWORD` is parsed from the raw line, not through a dotenv parser. Only
@@ -86,6 +90,27 @@ can reset it.
 To go live, remove `ROUTER_MOCK` or set it to `0`, then set the correct
 `ROUTER_PASSWORD`. Live login is verified against firmware 1.10.0. See
 `docs/router-api.md` for the protocol details.
+
+### Daily background
+
+Set `UNSPLASH_ACCESS_KEY` in `.env` or `.env.local` to show one Unsplash
+landscape photo per UTC day. The server fetches the photo once, caches it for the
+day, and the browser loads it from Unsplash's CDN. The photographer and Unsplash
+are credited in the bottom-right corner.
+
+Create an Unsplash developer app at https://unsplash.com/developers and copy the
+Access Key. The key stays server-side and is never sent to the browser.
+`UNSPLASH_QUERY` defaults to `abstract`; change it to steer the selection.
+
+Without a key, or when the API is unavailable, the dashboard uses a static
+gradient. The photo is hotlinked, so the browser needs access to
+`images.unsplash.com`; tailnet clients need internet access for the photo. In
+Docker, add the key to the `.env` secret and restart the container so the
+entrypoint copies the updated file:
+
+```bash
+docker compose restart dashboard
+```
 
 ## Docker Compose
 
@@ -232,9 +257,11 @@ graph LR
 - `src/lib/server/router/act.ts` builds and parses the `/cgi_gdpr` act batches.
 - `src/lib/server/router/client.ts` owns the login flow, session, cookie jar, request queue, snapshot cache and actions.
 - `src/lib/server/router/mock.ts` provides the demo router.
+- `src/lib/server/unsplash.ts` fetches and caches the daily background.
 - `src/routes/api/stream/+server.ts` streams snapshots over SSE.
 - `src/routes/api/snapshot/+server.ts` and `/api/health` expose JSON diagnostics.
 - `src/lib/components/` contains the glass design system and dashboard widgets.
+- `src/lib/components/Background.svelte` renders the daily photo, scrim and attribution.
 - `src/routes/` contains the Overview, Network, Messages and Settings pages.
 
 The client keeps one management session, serializes every act batch, reuses a
@@ -242,15 +269,22 @@ The client keeps one management session, serializes every act batch, reuses a
 session. A wrong password is cached for 120 seconds so a polling loop cannot burn
 the router's lockout budget.
 
+The shell uses a translucent glass token set in `src/app.css`, the SF system
+font stack on Apple devices, and liquidGL on the navigation and panels. The
+ambient wash and rings were removed; the background is a static photo.
+
 ## Security notes
 
-- The dashboard binds to `127.0.0.1` by default. It has no login of its own, so do
-  not bind it to `0.0.0.0` on an untrusted network. Tailscale Serve is the
-  supported remote-access path; restrict the Serve port with Tailscale ACLs.
+- The dashboard binds to `127.0.0.1` by default. It has no login of its own. The
+  compose deployment also publishes it on the host's tailnet address; both
+  routes are reachable by every device your Tailscale ACLs allow. Do not publish
+  the port on an untrusted network.
 - In Docker, the entrypoint starts as root only to copy the compose secret to
   `/app/.env`, then drops to the `bun` user with `setpriv` and `no-new-privs`.
 - Router credentials never reach the browser. The client bundle only receives
   normalized dashboard data.
+- The Unsplash access key is read server-side. The browser only receives the
+  photo URL and attribution.
 - The router uses a self-signed certificate. The client sets
   `rejectUnauthorized: false` by default. Set `ROUTER_VERIFY_TLS=1` if you have
   installed a trusted CA for the router.
@@ -266,6 +300,8 @@ the router's lockout budget.
 - Firmware updates and DHCP reservation editing are not implemented.
 - SMS reads page 1 of the inbox.
 - USSD is experimental, runs on the modem and can take up to 15 seconds.
+- The daily background requires `UNSPLASH_ACCESS_KEY` and internet access to
+  `images.unsplash.com`; without it, the static gradient is used.
 - liquidGL is disabled on screens narrower than 900px and when reduced motion is
   requested. The CSS glass fallback is always available.
 
@@ -279,13 +315,18 @@ bun run build
 ```
 
 Tests cover the router crypto against golden vectors from the router's own
-JavaScript, the act payload/response format, raw `.env` parsing, mock state and
-the corrected login request shape.
+JavaScript, the act payload/response format, raw `.env` parsing, mock state, the
+corrected login request shape and the Unsplash daily cache and attribution.
 
 ## Credits
 
 - Protocol reference: [`tplinkrouterc6u`](https://github.com/AlexandrErohin/TP-Link-Archer-C6U).
 - Liquid glass: [liquidGL](https://liquidgl.naughtyduk.com) by NaughtyDuk, MIT.
 - Icons: [Lucide](https://lucide.dev), ISC.
+- Background photos: [Unsplash](https://unsplash.com), with photographer attribution in the UI.
+- Design guidance: [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/), Liquid Glass and Materials.
 
 The vendored liquidGL license is in `static/vendor/liquidGL.LICENSE`.
+
+This project is not affiliated with Apple. It uses the system SF font stack on
+Apple devices and does not bundle SF Pro or SF Symbols; the icons are Lucide.

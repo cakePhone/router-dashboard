@@ -50,7 +50,8 @@ bun run start
 ```
 
 The production server binds to `BIND_HOST` (default `127.0.0.1`) and `PORT`
-(default `3000`).
+(default `3000`). For remote access, use Tailscale Serve as described in
+[Tailnet access](#tailnet-access).
 
 ### Configuration
 
@@ -103,7 +104,7 @@ ROUTER_MOCK=1 docker compose up -d --build
 docker compose up -d --build
 ```
 
-Open `http://127.0.0.1:3000`. Useful commands:
+Open `http://127.0.0.1:3000` for a local check. Useful commands:
 
 ```bash
 docker compose ps
@@ -133,7 +134,7 @@ instead.
 
 - The container publishes port 3000 on `127.0.0.1` only. The dashboard has no
   login of its own. Change the port mapping only if you trust every host on the
-  network.
+  network. Use Tailscale Serve for tailnet access; see below.
 - The container uses the default bridge network, which can reach
   `192.168.1.1` through the host. If your Docker setup cannot route to the LAN,
   use `network_mode: host` (Linux only) and remove the `ports` mapping.
@@ -142,6 +143,48 @@ instead.
 - A container restart clears the in-memory wrong-password cooldown. Do not
   restart the container repeatedly with an incorrect password: the router
   locks the admin account after repeated failures.
+
+## Tailnet access
+
+Keep the dashboard on loopback and expose it with Tailscale Serve. This keeps the
+container port private while giving tailnet devices an HTTPS URL.
+
+```bash
+tailscale serve --bg --https=8444 http://127.0.0.1:3000
+tailscale serve status
+```
+
+Run these commands on the host that runs Docker and Tailscale, not inside the
+container.
+
+This deployment uses port `8444` because port `443` already proxies another
+service on this host. `tailscale serve status` prints the resulting URL, for
+example:
+
+```text
+https://<machine>.<tailnet>.ts.net:8444/
+```
+
+The handler is tailnet-only, not Funnel, and persists across Tailscale restarts.
+Do not run `tailscale serve reset`, because that removes every Serve handler on
+the machine. Remove only this handler with:
+
+```bash
+tailscale serve --https=8444 off
+```
+
+Use the HTTPS tailnet URL for the dashboard. The loopback HTTP listener is the
+upstream for Serve and the healthcheck; adapter-node rejects form actions on the
+plain HTTP origin. Tailscale terminates HTTPS and preserves the original `Host`
+header, so the default adapter-node origin handling keeps form actions working.
+
+### Access control
+
+The dashboard has no login of its own. Anyone who can reach the Serve port on the
+tailnet can read router data and use actions such as Wi-Fi toggles, SMS sending
+and reboot. Restrict the port to your own identity or a dedicated group with
+Tailscale ACLs. The router password stays on the dashboard server and is never
+sent to tailnet clients.
 
 ## Scripts
 
@@ -183,7 +226,8 @@ the router's lockout budget.
 ## Security notes
 
 - The dashboard binds to `127.0.0.1` by default. It has no login of its own, so do
-  not bind it to `0.0.0.0` on an untrusted network.
+  not bind it to `0.0.0.0` on an untrusted network. Tailscale Serve is the
+  supported remote-access path; restrict the Serve port with Tailscale ACLs.
 - In Docker, the entrypoint starts as root only to copy the compose secret to
   `/app/.env`, then drops to the `bun` user with `setpriv` and `no-new-privs`.
 - Router credentials never reach the browser. The client bundle only receives

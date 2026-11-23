@@ -83,8 +83,8 @@ realistic demo data. Demo actions mutate in-memory state and the Settings page
 can reset it.
 
 To go live, remove `ROUTER_MOCK` or set it to `0`, then set the correct
-`ROUTER_PASSWORD`. See `docs/router-api.md` for the protocol details and the
-current login issue.
+`ROUTER_PASSWORD`. Live login is verified against firmware 1.10.0. See
+`docs/router-api.md` for the protocol details.
 
 ## Docker Compose
 
@@ -198,11 +198,6 @@ the router's lockout budget.
 
 ## Known limitations
 
-- The live login previously returned `71233` because the session key generator
-  used hex strings. The router expects 16 digit keys built from the timestamp
-  plus a random numeric suffix, as used by its own `genKey`. The generator now
-  matches. Run `bun run probe` once to verify; do not retry if the account is
-  locked.
 - SSID and Wi-Fi password editing are not implemented. The verified MB115 act
   path exposes enable/disable, not those fields. Use the router UI for them.
 - Firmware updates and DHCP reservation editing are not implemented.

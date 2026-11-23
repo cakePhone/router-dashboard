@@ -148,21 +148,20 @@ Reference implementation: [`tplinkrouterc6u`](https://github.com/AlexandrErohin/
 class `TPLinkMRClient` in `tplinkrouterc6u/client/mr.py`. It supports Mercusys 4G models
 (MB118-4G is listed; MB115-4G is not, but the firmware matches).
 
-## Local credential issue
+## Session key format
 
-The local `.env` stores `ROUTER_PASSWORD` with a literal backslash and double quote. The raw
-parser preserves both, so the password reaches the login code verbatim. The repeated `71233`
-responses were not caused by the password.
+The login handler expects the AES key and IV to be 16 digit strings built from the current
+timestamp plus a random numeric suffix. The router's `genKey` and the `tplinkrouterc6u` reference
+both do this.
 
-The session key generator was. It produced 16 hex characters, but the router's `genKey` and the
-`tplinkrouterc6u` reference both produce 16 digits from the current timestamp plus a random
-numeric suffix. The login handler expects that numeric shape, so a hex key containing letters
-fails the login even with the correct password. The generator in `crypto.ts` and the probe now
-use the numeric format.
+An earlier version of this client generated 16 hex characters instead. Those almost always
+contain letters, and the login returned `71233` even with the correct password. The client and
+the probe now generate the numeric format. The stored password contains a literal backslash and
+double quote; the raw parser preserves both, so no `.env` unescaping is required.
 
-Run `bun run probe` once to verify the live login. Do not keep retrying: the router locks the
-account after a handful of failures. If the account is already locked, wait for `currForbidTime`
-to expire before trying again.
+Verified live on MB115-4G firmware 1.10.0: `bun run probe` returns `{"ret":0}` and
+`RouterClient.getSnapshotSafe()` loads a live snapshot. If the account was locked by earlier
+failures, wait for `currForbidTime` before trying again.
 
 ## Diagnostic scripts
 

@@ -1,7 +1,6 @@
 <div class="ambient" aria-hidden="true">
-  <div class="blob blob-a"></div>
-  <div class="blob blob-b"></div>
-  <div class="blob blob-c"></div>
+  <div class="wash"></div>
+  <div class="rings"></div>
   <div class="grid"></div>
   <div class="vignette"></div>
 </div>
@@ -14,73 +13,64 @@
     overflow: hidden;
     pointer-events: none;
     background:
-      radial-gradient(120% 100% at 50% 0%, oklch(0.18 0.04 260) 0%, var(--bg-deep) 58%),
-      oklch(0.06 0.02 260);
+      radial-gradient(120% 100% at 50% 0%, oklch(0.18 0.035 240) 0%, var(--bg-deep) 60%),
+      oklch(0.06 0.02 250);
   }
 
-  .blob {
+  .wash {
     position: absolute;
-    width: 58vmax;
-    height: 58vmax;
-    border-radius: 50%;
-    filter: blur(80px);
-    opacity: 0.34;
-    mix-blend-mode: screen;
+    inset: -10%;
+    background:
+      radial-gradient(48% 42% at 78% -4%, oklch(0.72 0.15 195 / 0.26), transparent 70%),
+      radial-gradient(42% 38% at 12% 4%, oklch(0.6 0.12 235 / 0.18), transparent 72%),
+      radial-gradient(50% 45% at 50% 110%, oklch(0.55 0.1 168 / 0.1), transparent 70%);
+    animation: wash-drift 30s ease-in-out infinite alternate;
   }
 
-  .blob-a {
-    top: -22vmax;
-    left: -12vmax;
-    background: radial-gradient(circle, oklch(0.75 0.18 195), transparent 65%);
-    animation: drift-a 26s ease-in-out infinite alternate;
-  }
-
-  .blob-b {
-    top: -12vmax;
-    right: -22vmax;
-    background: radial-gradient(circle, oklch(0.65 0.2 300), transparent 65%);
-    animation: drift-b 32s ease-in-out infinite alternate;
-  }
-
-  .blob-c {
-    bottom: -28vmax;
-    left: 18vmax;
-    background: radial-gradient(circle, oklch(0.7 0.16 150), transparent 65%);
-    opacity: 0.2;
-    animation: drift-c 38s ease-in-out infinite alternate;
+  .rings {
+    position: absolute;
+    inset: 0;
+    background: repeating-radial-gradient(
+      circle at 82% 4%,
+      color-mix(in oklch, var(--accent) 10%, transparent) 0 1px,
+      transparent 1px 54px
+    );
+    mask-image: radial-gradient(circle at 82% 4%, black 0%, transparent 62%);
+    -webkit-mask-image: radial-gradient(circle at 82% 4%, black 0%, transparent 62%);
+    opacity: 0.55;
+    animation: rings-pulse 12s ease-in-out infinite alternate;
   }
 
   .grid {
     position: absolute;
     inset: 0;
     background-image:
-      linear-gradient(to right, oklch(1 0 0 / 0.035) 1px, transparent 1px),
-      linear-gradient(to bottom, oklch(1 0 0 / 0.035) 1px, transparent 1px);
+      linear-gradient(to right, oklch(1 0 0 / 0.028) 1px, transparent 1px),
+      linear-gradient(to bottom, oklch(1 0 0 / 0.028) 1px, transparent 1px);
     background-size: 56px 56px;
-    mask-image: radial-gradient(ellipse at 50% 18%, black 0%, transparent 74%);
+    mask-image: radial-gradient(ellipse at 50% 18%, black 0%, transparent 72%);
+    -webkit-mask-image: radial-gradient(ellipse at 50% 18%, black 0%, transparent 72%);
   }
 
   .vignette {
     position: absolute;
     inset: 0;
-    background: radial-gradient(ellipse at 50% 0%, transparent 28%, oklch(0 0 0 / 0.38) 100%);
+    background: radial-gradient(ellipse at 50% 0%, transparent 30%, oklch(0 0 0 / 0.42) 100%);
   }
 
-  @keyframes drift-a {
+  @keyframes wash-drift {
     to {
-      transform: translate3d(8vmax, 6vmax, 0) scale(1.08);
+      transform: translate3d(2%, 1%, 0) scale(1.03);
     }
   }
 
-  @keyframes drift-b {
-    to {
-      transform: translate3d(-6vmax, 8vmax, 0) scale(1.12);
+  @keyframes rings-pulse {
+    from {
+      opacity: 0.35;
     }
-  }
 
-  @keyframes drift-c {
     to {
-      transform: translate3d(4vmax, -6vmax, 0) scale(1.05);
+      opacity: 0.7;
     }
   }
 </style>

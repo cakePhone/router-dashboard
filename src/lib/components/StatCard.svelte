@@ -104,9 +104,8 @@
 
   .stat-value strong {
     overflow: hidden;
-    font-size: clamp(1.45rem, 2.6vw, 1.9rem);
+    font-size: 1.75rem;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.04em;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

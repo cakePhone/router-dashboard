@@ -12,6 +12,7 @@
 	--text-dim: oklch(0.6 0.02 250);
 	--accent: oklch(0.8 0.15 190);
 	--accent-strong: oklch(0.72 0.16 190);
+	--accent-teal: oklch(0.72 0.14 168);
 	--accent-2: oklch(0.74 0.17 300);
 	--success: oklch(0.8 0.16 150);
 	--warn: oklch(0.84 0.16 85);
@@ -68,20 +69,30 @@ h2,
 h3,
 h4 {
 	font-weight: 650;
-	letter-spacing: -0.025em;
 	line-height: 1.15;
+	text-wrap: balance;
 }
 
 h1 {
-	font-size: clamp(1.8rem, 3vw, 2.6rem);
+	font-size: 2rem;
 }
 
 h2 {
-	font-size: clamp(1.2rem, 2vw, 1.55rem);
+	font-size: 1.35rem;
 }
 
 h3 {
 	font-size: 1.02rem;
+}
+
+p {
+	text-wrap: pretty;
+}
+
+@media (max-width: 640px) {
+	h1 {
+		font-size: 1.7rem;
+	}
 }
 
 a {
@@ -222,7 +233,7 @@ svg {
 }
 
 .btn-primary {
-	background: linear-gradient(135deg, var(--accent), var(--accent-2));
+	background: linear-gradient(135deg, var(--accent), var(--accent-teal));
 	color: oklch(0.16 0.03 260);
 	box-shadow: 0 10px 30px -12px color-mix(in oklch, var(--accent) 70%, transparent);
 }
@@ -522,6 +533,22 @@ svg {
 }
 
 .tabular {
+	font-variant-numeric: tabular-nums;
+}
+
+.meta-grid strong,
+.detail-list strong,
+.meta-list strong,
+.device-ip,
+.device-traffic,
+.mini-device,
+.wifi-meta,
+.band-meta,
+.modem-meta strong,
+.message-meta span,
+.char-count,
+.node strong,
+.connection-copy .big-value {
 	font-variant-numeric: tabular-nums;
 }
 

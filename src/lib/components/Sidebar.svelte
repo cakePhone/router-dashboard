@@ -102,7 +102,7 @@
     background: linear-gradient(
       135deg,
       color-mix(in oklch, var(--accent) 22%, transparent),
-      color-mix(in oklch, var(--accent-2) 22%, transparent)
+      color-mix(in oklch, var(--accent-teal) 22%, transparent)
     );
     color: var(--accent);
   }
@@ -114,7 +114,6 @@
 
   .brand-copy strong {
     font-size: 0.95rem;
-    letter-spacing: -0.01em;
   }
 
   .brand-copy span {

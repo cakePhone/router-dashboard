@@ -503,9 +503,8 @@
   .big-value {
     display: block;
     overflow: hidden;
-    font-size: clamp(1.35rem, 2.4vw, 1.8rem);
+    font-size: 1.65rem;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.04em;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -680,7 +679,7 @@
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    background: linear-gradient(90deg, var(--accent), var(--accent-teal));
   }
 
   .bottom-grid {
@@ -781,6 +780,10 @@
 
     .usage-body {
       grid-template-columns: 1fr;
+    }
+
+    .big-value {
+      font-size: 1.45rem;
     }
   }
 </style>

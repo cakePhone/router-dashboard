@@ -11,6 +11,10 @@ services:
     init: true
     ports:
       - '127.0.0.1:3000:3000'
+      # Tailnet address, so devices on the tailnet can reach it over plain
+      # HTTP. Must match `tailscale ip -4`; docker.service already starts
+      # after tailscaled, so the address exists when the container starts.
+      - '100.64.0.1:3000:3000'
     environment:
       HOST: '0.0.0.0'
       PORT: '3000'

@@ -132,9 +132,12 @@ instead.
 
 ### Network and security
 
-- The container publishes port 3000 on `127.0.0.1` only. The dashboard has no
-  login of its own. Change the port mapping only if you trust every host on the
-  network. Use Tailscale Serve for tailnet access; see below.
+- The container publishes port 3000 on `127.0.0.1` and on the host's tailnet
+  address (`100.64.0.1`). The tailnet address is reachable only by devices in
+  the tailnet, and the dashboard has no login of its own, so ACLs are the only
+  access control. Change the mapping only if you trust every host on those
+  networks. The tailnet address must match `tailscale ip -4`; if Tailscale
+  re-registers the node, update the mapping.
 - The container uses the default bridge network, which can reach
   `192.168.1.1` through the host. If your Docker setup cannot route to the LAN,
   use `network_mode: host` (Linux only) and remove the `ports` mapping.
@@ -146,8 +149,24 @@ instead.
 
 ## Tailnet access
 
-Keep the dashboard on loopback and expose it with Tailscale Serve. This keeps the
-container port private while giving tailnet devices an HTTPS URL.
+Two routes reach the dashboard from the tailnet.
+
+Plain HTTP on the tailnet address, which the port mapping in `compose.yaml`
+publishes:
+
+```text
+http://100.64.0.1:3000/
+```
+
+HTTPS through Tailscale Serve, which proxies the loopback listener and
+terminates TLS with the node certificate:
+
+```text
+https://dashboard.example.ts.net:8444/
+```
+
+Use the Serve URL for anything that submits a form: adapter-node rejects form
+actions that arrive on the plain HTTP origin.
 
 ```bash
 tailscale serve --bg --https=8444 http://127.0.0.1:3000

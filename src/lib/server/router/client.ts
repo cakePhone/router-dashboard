@@ -88,6 +88,10 @@ const SIM_STATUSES: Record<string, string> = {
 	'9': 'Unopened',
 };
 
+// The MB115 reports 4 for an established LTE link. The previous check for 1
+// marked a live connection as offline.
+const LTE_CONNECTED_STATUS = '4';
+
 const WIFI_TARGETS: Record<string, { oid: string; stack: string }> = {
 	'host-2g': { oid: 'LAN_WLAN', stack: '1,1,0,0,0,0' },
 	'host-5g': { oid: 'LAN_WLAN', stack: '1,2,0,0,0,0' },
@@ -870,7 +874,7 @@ export class RouterClient {
 
 		return {
 			enabled: attr(link, 'enable') === '1',
-			connected: attr(link, 'connectStatus') === '1',
+			connected: attr(link, 'connectStatus') === LTE_CONNECTED_STATUS,
 			networkType,
 			networkTypeLabel: NETWORK_TYPES[networkType] ?? 'Unknown',
 			signalLevel: Math.max(0, Math.min(5, numberAttr(net, 'sigLevel') ?? 0)),

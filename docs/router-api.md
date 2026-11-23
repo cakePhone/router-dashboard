@@ -142,6 +142,9 @@ OIDs relevant to the dashboard, from `/js/oid_str.js`:
 - Network: `WAN_DEV`, `WAN_CONN_DEVICE`, `LAN_HOST_LIST`, `ARP_ENTRY`, `DHCP_CFG`
 - Wireless: `WLAN_CFG`, `WLAN_ENTRY`, `WLAN_WPS`, `WLAN_GUEST_CFG`
 
+`WAN_LTE_LINK_CFG.connectStatus` is `4` when the LTE link is established on the MB115. The
+dashboard maps that value to `connected`.
+
 The full list is in the router's `/js/oid_str.js` (about 16 KB of `var OID = "..."` entries).
 
 Reference implementation: [`tplinkrouterc6u`](https://github.com/AlexandrErohin/TP-Link-Archer-C6U),

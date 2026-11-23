@@ -1,0 +1,173 @@
+# Router Dashboard
+
+A fast, server-rendered dashboard for the **Mercusys MB115-4G** router.
+
+The stock web UI is slow, clunky and runs entirely on the router's tiny CPU. This
+project moves all router work to a local SvelteKit server: the browser receives
+normalized HTML and JSON, while the server handles login, encryption, session
+management and polling. The router's UI never loads in your browser.
+
+## Features
+
+- **SSR dashboard** with connection, LTE, data usage, Wi-Fi, clients, SMS and system health.
+- **Network page** with WAN/LAN details, topology, Wi-Fi toggles, client search and DHCP leases.
+- **SMS page** with inbox, unread filter, search, send, mark read, delete and a USSD console.
+- **Settings page** with safe Wi-Fi toggles, reboot, session reset, health checks and read-only router details.
+- **Live updates** over Server-Sent Events, with the initial render fully server-side.
+- **Demo mode** with realistic mock data, so the UI is usable before the live password is fixed.
+- **Liquid glass shell** powered by [liquidGL](https://liquidgl.naughtyduk.com), with a CSS glass fallback and automatic opt-out on narrow screens or reduced motion.
+- **Typed router client** with a serialized request queue, cookie jar, re-login and a wrong-password cooldown.
+
+## Stack
+
+| Layer                     | Choice                                           |
+| ------------------------- | ------------------------------------------------ |
+| Framework                 | SvelteKit 3.4 with Svelte 5 runes                |
+| Toolchain                 | Vite+ 1.7 (`vp`)                                 |
+| Package manager / runtime | Bun 1.4                                          |
+| Server adapter            | `@sveltejs/adapter-node`                         |
+| Tests                     | Vitest 5 via `vite-plus/test`                    |
+| Icons                     | `lucide-svelte`                                  |
+| Glass effect              | liquidGL v3.0.0, vendored under `static/vendor/` |
+
+The dev server, type check, tests and production build all run under Bun. No
+system Node installation is required.
+
+## Quick start
+
+```bash
+bun install
+bun run dev
+```
+
+Open `http://127.0.0.1:5173`.
+
+For a production build:
+
+```bash
+bun run build
+bun run start
+```
+
+The production server binds to `BIND_HOST` (default `127.0.0.1`) and `PORT`
+(default `3000`).
+
+### Configuration
+
+The server reads `.env.local` and `.env` from the project root.
+
+```dotenv
+ROUTER_HOST=https://192.168.1.1
+ROUTER_USER=admin
+ROUTER_PASSWORD="your-local-admin-password"
+BIND_HOST=127.0.0.1
+PORT=3000
+
+# Optional
+# ROUTER_MOCK=1
+# ROUTER_VERIFY_TLS=1
+# ROUTER_TIMEOUT_MS=15000
+# ROUTER_SESSION_TTL_MS=120000
+# ROUTER_SNAPSHOT_TTL_MS=2500
+```
+
+`ROUTER_PASSWORD` is parsed from the raw line, not through a dotenv parser. Only
+matching outer quotes are stripped, so inner quotes, backslashes and `#`
+characters survive. This matters because the router password may contain those
+characters and dotenv-style parsers truncate at the first inner quote.
+
+### Demo mode
+
+The working tree contains a gitignored `.env.local` with `ROUTER_MOCK=1`, so the
+app starts with realistic demo data. Demo actions mutate in-memory state and the
+Settings page can reset it.
+
+To go live, remove `ROUTER_MOCK` or set it to `0`, then set the correct
+`ROUTER_PASSWORD`. See `docs/router-api.md` for the protocol details and the
+current password issue.
+
+## Scripts
+
+| Command         | Purpose                                          |
+| --------------- | ------------------------------------------------ |
+| `bun run dev`   | Vite+ dev server on `127.0.0.1:5173`             |
+| `bun run build` | Production build with adapter-node               |
+| `bun run start` | Run the built server with `BIND_HOST`/`PORT`     |
+| `bun run check` | Svelte type check                                |
+| `bun run lint`  | Oxlint                                           |
+| `bun run fmt`   | Oxfmt                                            |
+| `bun run test`  | Vitest                                           |
+| `bun run probe` | Router login/act probe, without printing secrets |
+
+## Architecture
+
+```mermaid
+graph LR
+  Browser[Browser] -->|SSR HTML and SSE| Kit[SvelteKit server]
+  Kit --> Client[RouterClient]
+  Client -->|HTTPS + AES/RSA| Router[MB115-4G]
+```
+
+- `src/lib/server/config.ts` loads router and app configuration.
+- `src/lib/server/router/crypto.ts` implements the router's MD5, AES-128-CBC and raw-RSA scheme.
+- `src/lib/server/router/act.ts` builds and parses the `/cgi_gdpr` act batches.
+- `src/lib/server/router/client.ts` owns the login flow, session, cookie jar, request queue, snapshot cache and actions.
+- `src/lib/server/router/mock.ts` provides the demo router.
+- `src/routes/api/stream/+server.ts` streams snapshots over SSE.
+- `src/routes/api/snapshot/+server.ts` and `/api/health` expose JSON diagnostics.
+- `src/lib/components/` contains the glass design system and dashboard widgets.
+- `src/routes/` contains the Overview, Network, Messages and Settings pages.
+
+The client keeps one management session, serializes every act batch, reuses a
+2.5 second snapshot cache and re-authenticates when the router expires the
+session. A wrong password is cached for 120 seconds so a polling loop cannot burn
+the router's lockout budget.
+
+## Security notes
+
+- The dashboard binds to `127.0.0.1` by default. It has no login of its own, so do
+  not bind it to `0.0.0.0` on an untrusted network.
+- Router credentials never reach the browser. The client bundle only receives
+  normalized dashboard data.
+- The router uses a self-signed certificate. The client sets
+  `rejectUnauthorized: false` by default. Set `ROUTER_VERIFY_TLS=1` if you have
+  installed a trusted CA for the router.
+- The MB115 allows one management session. Opening the stock router UI will kick
+  the dashboard, and the dashboard will kick the stock UI on its next request.
+- The router locks the admin account after repeated failed logins. Fix the
+  password instead of retrying. `bun run probe` reports the return code without
+  printing the password.
+
+## Known limitations
+
+- The stored live password currently returns `71233` (wrong password), so the app
+  runs in demo mode. The protocol itself is verified against the router's own
+  JavaScript and against `tplinkrouterc6u`.
+- SSID and Wi-Fi password editing are not implemented. The verified MB115 act
+  path exposes enable/disable, not those fields. Use the router UI for them.
+- Firmware updates and DHCP reservation editing are not implemented.
+- SMS reads page 1 of the inbox.
+- USSD is experimental, runs on the modem and can take up to 15 seconds.
+- liquidGL is disabled on screens narrower than 900px and when reduced motion is
+  requested. The CSS glass fallback is always available.
+
+## Development
+
+```bash
+bun run check
+bun run lint
+bun run test
+bun run build
+```
+
+Tests cover the router crypto against golden vectors from the router's own
+JavaScript, the act payload/response format, raw `.env` parsing, mock state and
+the corrected login request shape.
+
+## Credits
+
+- Protocol reference: [`tplinkrouterc6u`](https://github.com/AlexandrErohin/TP-Link-Archer-C6U).
+- Liquid glass: [liquidGL](https://liquidgl.naughtyduk.com) by NaughtyDuk, MIT.
+- Icons: [Lucide](https://lucide.dev), ISC.
+
+The vendored liquidGL license is in `static/vendor/liquidGL.LICENSE`.

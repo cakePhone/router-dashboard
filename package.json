@@ -3,10 +3,6 @@
 	"version": "0.1.0",
 	"private": true,
 	"type": "module",
-	"imports": {
-		"#lib": "./src/lib/index.js",
-		"#lib/*": "./src/lib/*"
-	},
 	"scripts": {
 		"dev": "bunx vp dev",
 		"build": "bunx vp build",
@@ -22,7 +18,7 @@
 		"probe": "NODE_TLS_REJECT_UNAUTHORIZED=0 bun scripts/router-probe.ts"
 	},
 	"dependencies": {
-		"html2canvas": "^1.4.1"
+		"lucide-svelte": "^1.0.1"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-node": "^6.0.5",

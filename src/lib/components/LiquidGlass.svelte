@@ -1,0 +1,109 @@
+<script lang="ts">
+  let {
+    enabled = false,
+    target = '.liquid-target',
+    snapshot = '.ambient',
+  }: { enabled?: boolean; target?: string; snapshot?: string } = $props();
+
+  interface Lens {
+    destroy?: () => void;
+  }
+
+  type LiquidGL = (options: Record<string, unknown>) => Lens | Lens[];
+
+  function loadScript(): Promise<void> {
+    const existingGlobal = (window as Window & { liquidGL?: LiquidGL }).liquidGL;
+    if (existingGlobal) return Promise.resolve();
+
+    const existing = document.querySelector<HTMLScriptElement>('script[data-liquidgl]');
+    if (existing) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('liquidGL did not initialise')), 4000);
+        existing.addEventListener(
+          'load',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+        existing.addEventListener(
+          'error',
+          () => {
+            clearTimeout(timer);
+            reject(new Error('liquidGL failed to load'));
+          },
+          { once: true },
+        );
+      });
+    }
+
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/vendor/liquidGL.js';
+      script.async = true;
+      script.dataset.liquidgl = 'true';
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error('liquidGL failed to load'));
+      document.head.appendChild(script);
+    });
+  }
+
+  $effect(() => {
+    if (!enabled) {
+      document.documentElement.dataset.glass = 'off';
+      return;
+    }
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const narrow = window.matchMedia('(max-width: 900px)').matches;
+    if (reduceMotion || narrow) {
+      document.documentElement.dataset.glass = 'off';
+      return;
+    }
+
+    let cancelled = false;
+    let lenses: Lens[] = [];
+
+    (async () => {
+      try {
+        await loadScript();
+        if (cancelled) return;
+
+        const liquidGL = (window as Window & { liquidGL?: LiquidGL }).liquidGL;
+        if (!liquidGL) throw new Error('liquidGL global is missing');
+
+        const result = liquidGL({
+          target,
+          snapshot,
+          resolution: 1.25,
+          refraction: 0.018,
+          aberration: 0,
+          bevelDepth: 0.055,
+          bevelWidth: 0.12,
+          frost: 0.8,
+          shadow: false,
+          specular: false,
+          reveal: 'fade',
+          tilt: false,
+          magnify: 1,
+          content: false,
+          tint: 'rgba(255, 255, 255, 0.05)',
+        });
+
+        lenses = Array.isArray(result) ? result : [result];
+        document.documentElement.dataset.glass = 'on';
+      } catch (error) {
+        console.warn('[liquidGL]', error);
+        document.documentElement.dataset.glass = 'off';
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const lens of lenses) lens.destroy?.();
+      lenses = [];
+      document.documentElement.dataset.glass = 'off';
+    };
+  });
+</script>

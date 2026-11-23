@@ -95,12 +95,12 @@
         const result = liquidGL({
           target,
           snapshot,
-          resolution: 1.5,
-          refraction: 0.09,
-          aberration: 0.02,
+          resolution: 2,
+          refraction: 0.015,
+          aberration: 0,
           bevelDepth: 0.08,
           bevelWidth: 0.15,
-          frost: 0.12,
+          frost: 0.2,
           shadow: true,
           // Keep the lens, frost and shadow, but skip the moving specular glow.
           specular: false,
@@ -108,7 +108,7 @@
           tilt: false,
           magnify: 1,
           content: false,
-          tint: 'rgba(255, 255, 255, 0.1)',
+          tint: 'rgba(9, 13, 20, 0.5)',
         });
 
         lenses = Array.isArray(result) ? result : [result];

@@ -55,7 +55,9 @@ The login flow is the TP-Link "GDPR encrypt" scheme (`INCLUDE_LOGIN_GDPR_ENCRYPT
    token used by the encrypted RPC layer:
 
    ```html
-   <script type="text/javascript">var token="...";</script>
+   <script type="text/javascript">
+   	var token = '...';
+   </script>
    ```
 
    Send it as the `TokenID` header on `/cgi_gdpr` requests, together with the
@@ -79,18 +81,18 @@ no benefit in exposing the router session to the browser.
 
 ## Known endpoints
 
-| Endpoint | Method | Purpose |
-| --- | --- | --- |
-| `/cgi/getParm` | POST | RSA public key, sequence number, user setting |
-| `/cgi/login` | POST | Login with encrypted credentials |
-| `/cgi/getBusy` | POST | Session/busy state |
-| `/cgi/clearBusy` | POST | Clear the busy flag |
-| `/cgi/logout` | POST | End the session |
-| `/cgi/info` | POST | Device info batch (part of the `act` layer) |
-| `/cgi/getTokenc` | POST | Cloud token, not needed locally |
-| `/cgi/checkCloudConn` | POST | Cloud connectivity |
-| `/cgi/ispinfo` | POST | ISP info |
-| `/cgi/log` | POST | Logging |
+| Endpoint              | Method | Purpose                                       |
+| --------------------- | ------ | --------------------------------------------- |
+| `/cgi/getParm`        | POST   | RSA public key, sequence number, user setting |
+| `/cgi/login`          | POST   | Login with encrypted credentials              |
+| `/cgi/getBusy`        | POST   | Session/busy state                            |
+| `/cgi/clearBusy`      | POST   | Clear the busy flag                           |
+| `/cgi/logout`         | POST   | End the session                               |
+| `/cgi/info`           | POST   | Device info batch (part of the `act` layer)   |
+| `/cgi/getTokenc`      | POST   | Cloud token, not needed locally               |
+| `/cgi/checkCloudConn` | POST   | Cloud connectivity                            |
+| `/cgi/ispinfo`        | POST   | ISP info                                      |
+| `/cgi/log`            | POST   | Logging                                       |
 
 ## Post-login `act` layer
 
@@ -120,8 +122,8 @@ lines. Slots map to the order of the acts in the request; repeated slots become 
 Example calls:
 
 ```js
-$.act(ACT_GET, IGD_DEV_INFO, null, null, ["modelName", "description", "X_TP_IsFD"]);
-$.act(ACT_CGI, "/cgi/info");
+$.act(ACT_GET, IGD_DEV_INFO, null, null, ['modelName', 'description', 'X_TP_IsFD']);
+$.act(ACT_CGI, '/cgi/info');
 $.exe();
 ```
 

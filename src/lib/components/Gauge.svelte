@@ -70,9 +70,6 @@
 
   .value {
     stroke: var(--gauge-color, var(--accent));
-    filter: drop-shadow(
-      0 0 8px color-mix(in oklch, var(--gauge-color, var(--accent)) 40%, transparent)
-    );
     transition: stroke-dashoffset 0.6s var(--ease);
   }
 

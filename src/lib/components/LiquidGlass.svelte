@@ -102,7 +102,8 @@
           bevelWidth: 0.15,
           frost: 0.12,
           shadow: true,
-          specular: true,
+          // Keep the lens, frost and shadow, but skip the moving specular glow.
+          specular: false,
           reveal: 'fade',
           tilt: false,
           magnify: 1,

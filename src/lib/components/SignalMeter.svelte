@@ -53,7 +53,6 @@
 
   .bar.active {
     background: var(--signal-color, var(--accent));
-    box-shadow: 0 0 10px color-mix(in oklch, var(--signal-color, var(--accent)) 45%, transparent);
   }
 
   .bars[data-tone='success'] {

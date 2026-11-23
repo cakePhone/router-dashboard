@@ -274,7 +274,7 @@ svg {
 .btn-primary {
 	background: linear-gradient(180deg, oklch(0.78 0.15 255), var(--accent-strong));
 	color: oklch(0.99 0 0);
-	box-shadow: 0 10px 30px -12px color-mix(in oklch, var(--accent) 70%, transparent);
+	box-shadow: 0 8px 20px -12px oklch(0 0 0 / 0.6);
 }
 
 .btn-ghost {
@@ -438,7 +438,6 @@ svg {
 	height: 6px;
 	border-radius: 50%;
 	background: currentColor;
-	box-shadow: 0 0 10px currentColor;
 }
 
 .badge-success {

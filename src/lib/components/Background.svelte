@@ -63,10 +63,12 @@
   }
 
   .fallback {
-    background:
-      radial-gradient(80% 60% at 18% 0%, oklch(0.5 0.12 255 / 0.24), transparent 62%),
-      radial-gradient(70% 60% at 92% 100%, oklch(0.55 0.12 200 / 0.18), transparent 66%),
-      var(--bg-deep);
+    background: linear-gradient(
+      180deg,
+      oklch(0.12 0.01 260),
+      var(--bg-deep) 60%,
+      oklch(0.06 0.005 260)
+    );
   }
 
   .credit {

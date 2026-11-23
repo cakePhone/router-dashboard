@@ -1,29 +1,30 @@
 :root {
 	color-scheme: dark;
-	--bg: oklch(0.13 0.028 260);
-	--bg-deep: oklch(0.085 0.022 260);
-	--surface: oklch(0.19 0.03 255 / 0.72);
-	--surface-strong: oklch(0.23 0.035 255 / 0.9);
-	--surface-soft: oklch(0.16 0.025 255 / 0.6);
-	--border: oklch(0.9 0.02 250 / 0.12);
-	--border-strong: oklch(0.9 0.02 250 / 0.22);
-	--text: oklch(0.97 0.01 250);
-	--text-muted: oklch(0.76 0.02 250);
-	--text-dim: oklch(0.6 0.02 250);
-	--accent: oklch(0.8 0.15 190);
-	--accent-strong: oklch(0.72 0.16 190);
-	--accent-teal: oklch(0.72 0.14 168);
-	--accent-2: oklch(0.74 0.17 300);
-	--success: oklch(0.8 0.16 150);
-	--warn: oklch(0.84 0.16 85);
+	--bg: oklch(0.13 0.02 255);
+	--bg-deep: oklch(0.08 0.015 260);
+	--surface: oklch(0.12 0.015 260 / 0.46);
+	--surface-strong: oklch(0.12 0.015 260 / 0.62);
+	--surface-soft: oklch(0.12 0.015 260 / 0.32);
+	--border: oklch(0.96 0.01 250 / 0.16);
+	--border-strong: oklch(0.96 0.01 250 / 0.26);
+	--text: oklch(0.98 0.005 250);
+	--text-muted: oklch(0.8 0.015 250);
+	--text-dim: oklch(0.64 0.015 250);
+	--accent: oklch(0.76 0.16 255);
+	--accent-strong: oklch(0.68 0.18 255);
+	--accent-teal: oklch(0.78 0.13 180);
+	--accent-2: oklch(0.75 0.14 215);
+	--success: oklch(0.78 0.16 150);
+	--warn: oklch(0.84 0.15 85);
 	--danger: oklch(0.7 0.19 25);
-	--radius-lg: 1.4rem;
+	--radius-lg: 1.5rem;
 	--radius: 1rem;
-	--radius-sm: 0.7rem;
-	--shadow: 0 30px 80px -40px oklch(0 0 0 / 0.9), inset 0 1px 0 oklch(1 0 0 / 0.05);
+	--radius-sm: 0.75rem;
+	--shadow: 0 30px 80px -40px oklch(0 0 0 / 0.9), inset 0 1px 0 oklch(1 0 0 / 0.08);
 	--font-sans:
-		'Inter', 'SF Pro Display', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue',
+		'Segoe UI', system-ui, sans-serif;
+	--font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
 	--ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -116,6 +117,10 @@ svg {
 	display: block;
 }
 
+.lucide {
+	stroke-width: 1.8;
+}
+
 :focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 3px;
@@ -166,8 +171,8 @@ svg {
 	border: 1px solid var(--border);
 	border-radius: var(--radius-lg);
 	box-shadow: var(--shadow);
-	backdrop-filter: blur(22px) saturate(150%);
-	-webkit-backdrop-filter: blur(22px) saturate(150%);
+	backdrop-filter: blur(36px) saturate(180%);
+	-webkit-backdrop-filter: blur(36px) saturate(180%);
 }
 
 .glass-soft {
@@ -191,8 +196,8 @@ svg {
 
 /* liquidGL paints the refracted backdrop on a canvas inside each target, at
    z-index -1, so it sits above the element background and below its children.
-   The lens only samples the dark ambient, so the pane needs a lit surface over
-   the canvas to read as glass. */
+   The lens samples the background photo, so the pane needs a dimmed sheen over
+   the canvas to keep text legible. */
 :root[data-glass='on'] .liquid-target::after {
 	content: '';
 	position: absolute;
@@ -201,13 +206,15 @@ svg {
 	pointer-events: none;
 	border-radius: inherit;
 	background:
-		linear-gradient(
-			155deg,
-			oklch(1 0 0 / 0.1),
-			oklch(1 0 0 / 0.025) 45%,
-			oklch(1 0 0 / 0.07)
-		),
-		oklch(0.55 0.02 250 / 0.05);
+		linear-gradient(155deg, oklch(1 0 0 / 0.08), oklch(1 0 0 / 0.015) 45%, oklch(1 0 0 / 0.05)),
+		oklch(0.1 0.01 260 / 0.16);
+	box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12);
+}
+
+:root[data-glass='on'] .liquid-target.glass-strong::after {
+	background:
+		linear-gradient(155deg, oklch(1 0 0 / 0.09), oklch(1 0 0 / 0.02) 45%, oklch(1 0 0 / 0.06)),
+		oklch(0.08 0.01 260 / 0.26);
 	box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14);
 }
 
@@ -265,8 +272,8 @@ svg {
 }
 
 .btn-primary {
-	background: linear-gradient(135deg, var(--accent), var(--accent-teal));
-	color: oklch(0.16 0.03 260);
+	background: linear-gradient(180deg, oklch(0.78 0.15 255), var(--accent-strong));
+	color: oklch(0.99 0 0);
 	box-shadow: 0 10px 30px -12px color-mix(in oklch, var(--accent) 70%, transparent);
 }
 

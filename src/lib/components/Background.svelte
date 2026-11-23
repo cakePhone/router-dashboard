@@ -81,7 +81,7 @@
     border-radius: 999px;
     background: oklch(0.1 0.01 260 / 0.42);
     box-shadow: 0 8px 30px -12px oklch(0 0 0 / 0.6);
-    color: var(--text-dim);
+    color: var(--text-muted);
     font-size: 0.66rem;
     letter-spacing: 0.01em;
     text-overflow: ellipsis;
@@ -91,12 +91,12 @@
   }
 
   .credit a {
-    color: var(--text-muted);
+    color: var(--text);
     text-decoration: none;
   }
 
   .credit a:hover {
-    color: var(--text);
+    color: var(--accent);
     text-decoration: underline;
     text-underline-offset: 2px;
   }

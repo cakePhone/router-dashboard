@@ -33,7 +33,7 @@
   }
 </script>
 
-<header class="topbar glass liquid-target">
+<header class="topbar glass glass-strong liquid-target">
   <div class="topbar-inner">
     <div class="topbar-left">
       <a class="mobile-brand" href="/" aria-label="Router dashboard home">

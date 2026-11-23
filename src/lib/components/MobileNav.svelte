@@ -1,13 +1,13 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import LayoutDashboard from 'lucide-svelte/icons/layout-dashboard';
+  import House from 'lucide-svelte/icons/house';
   import MessageSquare from 'lucide-svelte/icons/message-square';
-  import RadioTower from 'lucide-svelte/icons/radio-tower';
   import Settings from 'lucide-svelte/icons/settings';
+  import Wifi from 'lucide-svelte/icons/wifi';
 
   const items = [
-    { href: '/', label: 'Overview', icon: LayoutDashboard },
-    { href: '/network', label: 'Network', icon: RadioTower },
+    { href: '/', label: 'Overview', icon: House },
+    { href: '/network', label: 'Network', icon: Wifi },
     { href: '/sms', label: 'Messages', icon: MessageSquare },
     { href: '/settings', label: 'Settings', icon: Settings },
   ];
@@ -17,7 +17,7 @@
   }
 </script>
 
-<nav class="mobile-nav glass" aria-label="Main">
+<nav class="mobile-nav glass glass-strong liquid-target" aria-label="Main">
   {#each items as item}
     {@const Icon = item.icon}
     <a
@@ -46,7 +46,7 @@
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       padding: 0.4rem;
-      border-radius: 1.1rem;
+      border-radius: 1.25rem;
     }
 
     a {
@@ -64,8 +64,9 @@
     }
 
     a.active {
-      background: color-mix(in oklch, var(--accent) 10%, transparent);
+      background: color-mix(in oklch, var(--accent) 16%, transparent);
       color: var(--accent);
+      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.08);
     }
   }
 </style>

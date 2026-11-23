@@ -1,18 +1,18 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import LayoutDashboard from 'lucide-svelte/icons/layout-dashboard';
+  import House from 'lucide-svelte/icons/house';
   import MessageSquare from 'lucide-svelte/icons/message-square';
-  import RadioTower from 'lucide-svelte/icons/radio-tower';
   import RouterIcon from 'lucide-svelte/icons/router';
   import Settings from 'lucide-svelte/icons/settings';
   import Sparkles from 'lucide-svelte/icons/sparkles';
+  import Wifi from 'lucide-svelte/icons/wifi';
   import type { RouterMode } from '../types';
 
   let { mode, routerHost }: { mode: RouterMode; routerHost: string } = $props();
 
   const items = [
-    { href: '/', label: 'Overview', icon: LayoutDashboard },
-    { href: '/network', label: 'Network', icon: RadioTower },
+    { href: '/', label: 'Overview', icon: House },
+    { href: '/network', label: 'Network', icon: Wifi },
     { href: '/sms', label: 'Messages', icon: MessageSquare },
     { href: '/settings', label: 'Settings', icon: Settings },
   ];
@@ -25,7 +25,7 @@
   }
 </script>
 
-<aside class="sidebar glass liquid-target">
+<aside class="sidebar glass glass-strong liquid-target">
   <div class="sidebar-inner">
     <a class="brand" href="/" aria-label="Router dashboard home">
       <span class="brand-mark"><RouterIcon size={22} /></span>
@@ -46,7 +46,6 @@
         >
           <Icon size={18} />
           <span>{item.label}</span>
-          {#if isActive(item.href)}<span class="nav-glow" aria-hidden="true"></span>{/if}
         </a>
       {/each}
     </nav>
@@ -151,25 +150,16 @@
   }
 
   .nav-item.active {
-    border-color: color-mix(in oklch, var(--accent) 20%, transparent);
-    background: color-mix(in oklch, var(--accent) 10%, transparent);
+    border-color: color-mix(in oklch, var(--accent) 32%, transparent);
+    background: color-mix(in oklch, var(--accent) 18%, transparent);
     color: var(--text);
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.08);
   }
 
   .nav-item.active :global(svg) {
     color: var(--accent);
   }
 
-  .nav-glow {
-    position: absolute;
-    top: 22%;
-    bottom: 22%;
-    left: -1px;
-    width: 2px;
-    border-radius: 2px;
-    background: var(--accent);
-    box-shadow: 0 0 12px var(--accent);
-  }
 
   .sidebar-footer {
     display: grid;

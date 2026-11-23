@@ -62,7 +62,7 @@
 
 <svelte:head>
   <link rel="icon" href={favicon} />
-  <meta name="theme-color" content="#080d17" />
+  <meta name="theme-color" content="#0b0f16" />
 </svelte:head>
 
 <div class="app-shell" data-mode={data.app.mode}>

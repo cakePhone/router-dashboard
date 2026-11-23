@@ -1,30 +1,82 @@
 /**
- * Router API probe.
+ * Router API probe (corrected login + act layer).
  *
- * Logs in to the Mercusys MB115-4G and prints the authenticated UI surface.
+ * Implements the TPLinkMRClient flow:
+ *   getParm -> login (AES-CBC + raw RSA signature) -> GET / for TokenID
+ *   -> POST /cgi_gdpr with an encrypted act batch.
+ *
  * Reads credentials from the environment (Bun loads .env automatically) and
- * never prints secrets.
+ * never prints secrets or the session token.
  *
  * Usage: NODE_TLS_REJECT_UNAUTHORIZED=0 bun scripts/router-probe.ts
  */
-import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
-const host = process.env.ROUTER_HOST ?? 'https://192.168.1.1';
-const user = process.env.ROUTER_USER ?? 'admin';
-const pass = process.env.ROUTER_PASSWORD;
+function rawEnv(key: string): string | undefined {
+  try {
+    const line = readFileSync('.env', 'utf8')
+      .split(/\r?\n/)
+      .find((l) => l.startsWith(`${key}=`));
+    if (!line) return undefined;
+    let value = line.slice(key.length + 1);
+    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+const host = (rawEnv('ROUTER_HOST') ?? process.env.ROUTER_HOST ?? 'https://192.168.1.1').replace(
+  /\/$/,
+  '',
+);
+const user = rawEnv('ROUTER_USER') ?? process.env.ROUTER_USER ?? 'admin';
+const pass = rawEnv('ROUTER_PASSWORD') ?? process.env.ROUTER_PASSWORD;
 
 if (!pass) {
   console.error('ROUTER_PASSWORD is not set');
   process.exit(1);
 }
 
-const base = host.replace(/\/$/, '');
 const headers = {
-  Referer: `${base}/`,
+  Referer: `${host}/`,
   'User-Agent':
-    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:90.0) Gecko/20100101 Firefox/90.0',
 };
 const tls = { rejectUnauthorized: false };
+
+const ACT = { GET: 1, SET: 2, ADD: 3, DEL: 4, GL: 5, GS: 6, OP: 7, CGI: 8 } as const;
+type Act = {
+  type: number;
+  oid: string;
+  stack?: string;
+  pstack?: string;
+  attrs?: string[];
+};
+
+const key = randomBytes(16).toString('hex').slice(0, 16);
+const iv = randomBytes(16).toString('hex').slice(0, 16);
+const hash = createHash('md5').update(user + pass).digest('hex');
+
+let seq = 0;
+let nn = '';
+let ee = '';
+let cookie = '';
+let token = '';
+
+function aesEncrypt(raw: string): string {
+  const cipher = createCipheriv('aes-128-cbc', Buffer.from(key), Buffer.from(iv));
+  return Buffer.concat([cipher.update(raw, 'utf8'), cipher.final()]).toString('base64');
+}
+
+function aesDecrypt(raw: string): string {
+  const decipher = createDecipheriv('aes-128-cbc', Buffer.from(key), Buffer.from(iv));
+  return Buffer.concat([
+    decipher.update(Buffer.from(raw, 'base64')),
+    decipher.final(),
+  ]).toString('utf8');
+}
 
 function modPow(baseValue: bigint, exp: bigint, mod: bigint): bigint {
   let result = 1n;
@@ -38,7 +90,7 @@ function modPow(baseValue: bigint, exp: bigint, mod: bigint): bigint {
   return result;
 }
 
-function rawRsa(text: string, nn: string, ee: string): string {
+function rawRsa(text: string): string {
   const n = BigInt(`0x${nn}`);
   const e = BigInt(`0x${ee}`);
   const blockBytes = nn.length / 2;
@@ -54,48 +106,177 @@ function rawRsa(text: string, nn: string, ee: string): string {
   return out;
 }
 
+function signature(data: string, isLogin: boolean): string {
+  const signData = isLogin
+    ? `key=${key}&iv=${iv}&h=${hash}&s=${seq + data.length}`
+    : `h=${hash}&s=${seq + data.length}`;
+  return rawRsa(signData);
+}
+
+function updateCookies(response: Response) {
+  const set = response.headers.getSetCookie();
+  if (set.length) {
+    cookie = set.map((c) => c.split(';')[0]).join('; ');
+  }
+}
+
+async function post(path: string, body?: string, useToken = false) {
+  const res = await fetch(`${host}/${path}`, {
+    method: 'POST',
+    headers: {
+      ...headers,
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(useToken && token ? { TokenID: token } : {}),
+    },
+    body,
+    tls,
+  });
+  updateCookies(res);
+  return res;
+}
+
+function buildActBody(acts: Act[]): string {
+  const types: string[] = [];
+  const data: string[] = [];
+  for (const act of acts) {
+    types.push(String(act.type));
+    const stack = act.stack ?? '0,0,0,0,0,0';
+    const pstack = act.pstack ?? '0,0,0,0,0,0';
+    const attrs = act.attrs ?? [];
+    data.push(
+      `[${act.oid}#${stack}#${pstack}]${types.length - 1},${attrs.length}\r\n${attrs.join('\r\n')}\r\n`,
+    );
+  }
+  return `${types.join('&')}\r\n${data.join('')}`;
+}
+
+function mergeResponse(text: string): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  let obj: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    if (line.startsWith('[')) {
+      const match = line.match(/\[\d+,\d+,\d+,\d+,\d+,\d+\](\d+)/);
+      if (match) {
+        obj = {};
+        const index = match[1];
+        const item = result[index];
+        if (item !== undefined) {
+          if (!Array.isArray(item)) result[index] = [item];
+          (result[index] as Record<string, string>[]).push(obj);
+        } else {
+          result[index] = obj;
+        }
+      }
+      continue;
+    }
+    if (line.includes('=')) {
+      const eq = line.indexOf('=');
+      obj[line.slice(0, eq)] = line.slice(eq + 1);
+    }
+  }
+  return result;
+}
+
+async function act(acts: Act[]) {
+  const payload = buildActBody(acts);
+  const data = aesEncrypt(payload);
+  const sign = signature(data, false);
+  const res = await post('cgi_gdpr', `sign=${sign}\r\ndata=${data}\r\n`, true);
+  const text = await res.text();
+  if (res.status !== 200) {
+    throw new Error(`act HTTP ${res.status}: ${text.slice(0, 200)}`);
+  }
+  const decrypted = aesDecrypt(text);
+  return { raw: decrypted, values: mergeResponse(decrypted) };
+}
+
 async function main() {
-  const parmRes = await fetch(`${base}/cgi/getParm`, { method: 'POST', headers, tls });
+  const parmRes = await post('cgi/getParm');
   const parm = (await parmRes.json()) as { nn: string; ee: string; seq: string };
-  console.log('parm:', parmRes.status, 'nn bits:', parm.nn.length * 4, 'seq:', parm.seq);
+  nn = parm.nn;
+  ee = parm.ee;
+  seq = Number(parm.seq);
+  console.log('parm:', parmRes.status, 'nn bits:', nn.length * 4, 'seq:', seq);
 
-  const key = randomBytes(16).toString('hex').slice(0, 16);
-  const iv = randomBytes(16).toString('hex').slice(0, 16);
-  const hash = createHash('md5').update(user + pass).digest('hex');
-  const cipher = createCipheriv('aes-128-cbc', Buffer.from(key), Buffer.from(iv));
-  const data = Buffer.concat([cipher.update(`${user}\n${pass}`, 'utf8'), cipher.final()]).toString(
-    'base64',
-  );
-  const keyString = `key=${key}&iv=${iv}`;
-  const signature = rawRsa(
-    `${keyString}&h=${hash}&s=${Number(parm.seq) + data.length}`,
-    parm.nn,
-    parm.ee,
-  );
-
-  const loginUrl = `${base}/cgi/login?data=${encodeURIComponent(data)}&sign=${signature}&Action=1&LoginStatus=0`;
-  const loginRes = await fetch(loginUrl, { method: 'POST', headers, tls });
+  const data = aesEncrypt(`${user}\n${pass}`);
+  const sign = signature(data, true);
+  const loginParams = new URLSearchParams({
+    data,
+    sign,
+    Action: '1',
+    LoginStatus: '0',
+    isMobile: '0',
+    _: String(Date.now()),
+  });
+  const loginRes = await post(`cgi/login?${loginParams}`);
   const loginBody = await loginRes.text();
-  const setCookies = loginRes.headers.getSetCookie();
-  console.log('login:', loginRes.status, 'cookies:', setCookies.map((c) => c.split('=')[0]));
-  console.log('login body:', loginBody.slice(0, 500));
+  console.log('login:', loginRes.status, 'cookies:', cookie.split('=')[0] || 'none');
+  console.log('login body:', loginBody.slice(0, 300));
 
-  const cookie = setCookies.map((c) => c.split(';')[0]).join('; ');
-  const authed = { ...headers, Cookie: cookie };
-
-  const busy = await (
-    await fetch(`${base}/cgi/getBusy`, { method: 'POST', headers: authed, tls })
-  ).text();
-  console.log('busy:', busy);
-
-  const root = await fetch(`${base}/`, { headers: authed, tls });
+  const root = await fetch(`${host}/?_=${Date.now()}`, {
+    headers: { ...headers, ...(cookie ? { Cookie: cookie } : {}) },
+    tls,
+  });
   const html = await root.text();
-  console.log('root:', root.status, 'bytes:', html.length);
-  console.log('title:', html.match(/<title>([^<]*)<\/title>/i)?.[1]);
-  const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);
-  console.log('scripts:', [...new Set(scripts)].join('\n  '));
-  const links = [...html.matchAll(/href="([^"]+\.htm[l]?)"/g)].map((m) => m[1]);
-  console.log('links:', [...new Set(links)].slice(0, 40).join('\n  '));
+  const tokenMatch = html.match(/var token="([^"]+)";/);
+  token = tokenMatch?.[1] ?? '';
+  console.log('root:', root.status, 'bytes:', html.length, 'token:', token ? 'present' : 'missing');
+  if (!token) return;
+
+  const firmware = await act([
+    { type: ACT.GET, oid: 'IGD_DEV_INFO', attrs: ['hardwareVersion', 'modelName', 'softwareVersion'] },
+  ]);
+  console.log('firmware:', JSON.stringify(firmware.values));
+
+  const lte = await act([
+    {
+      type: ACT.GET,
+      oid: 'WAN_LTE_LINK_CFG',
+      stack: '2,1,0,0,0,0',
+      attrs: ['enable', 'connectStatus', 'networkType', 'roamingStatus', 'simStatus'],
+    },
+    {
+      type: ACT.GET,
+      oid: 'WAN_LTE_INTF_CFG',
+      stack: '2,0,0,0,0,0',
+      attrs: [
+        'dataLimit',
+        'enablePaymentDay',
+        'curStatistics',
+        'totalStatistics',
+        'enableDataLimit',
+        'limitation',
+        'curRxSpeed',
+        'curTxSpeed',
+      ],
+    },
+    {
+      type: ACT.GET,
+      oid: 'LTE_NET_STATUS',
+      stack: '2,1,0,0,0,0',
+      attrs: ['smsUnreadCount', 'ussdStatus', 'smsSendResult', 'sigLevel', 'rfInfoRsrp', 'rfInfoRsrq', 'rfInfoSnr'],
+    },
+    {
+      type: ACT.GET,
+      oid: 'LTE_PROF_STAT',
+      stack: '2,1,0,0,0,0',
+      attrs: ['spn', 'ispName'],
+    },
+  ]);
+  console.log('lte:', JSON.stringify(lte.values));
+
+  const sms = await act([
+    { type: ACT.SET, oid: 'LTE_SMS_RECVMSGBOX', attrs: ['PageNumber=1'] },
+    {
+      type: ACT.GL,
+      oid: 'LTE_SMS_RECVMSGENTRY',
+      attrs: ['index', 'from', 'content', 'receivedTime', 'unread'],
+    },
+  ]);
+  console.log('sms:', JSON.stringify(sms.values).slice(0, 800));
+
+  await post('cgi/logout');
+  console.log('logged out');
 }
 
 main().catch((err) => {

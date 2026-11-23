@@ -38,16 +38,30 @@ The login flow is the TP-Link "GDPR encrypt" scheme (`INCLUDE_LOGIN_GDPR_ENCRYPT
 4. Login request:
 
    ```
-   POST /cgi/login?data=<urlencoded data>&sign=<sign>&Action=1&LoginStatus=0
+   POST /cgi/login?data=<urlencoded data>&sign=<sign>&Action=1&LoginStatus=0&isMobile=0&_=<ms>
    ```
 
    `Action=1` is a normal login. `Action=4` is used for cloud account binding.
+   `isMobile=0` and the `_` cache-buster are required; omitting them returns `71234`
+   (bad request) instead of a login result.
 
-5. A successful login returns `{"ret":0}` and a `JSESSIONID` cookie. A failure returns
-   `{"ret":71234}` (invalid credentials, or the account is locked after repeated failures).
-   The lock policy is 10 failures for 120 minutes.
+5. A successful login returns `{"ret":0}` and a `JSESSIONID` cookie. Error codes:
+   - `71233`: wrong username or password. The body also carries `currAuthTimes` and
+     `currForbidTime`. The web UI locks the account after 10 failures for 120 minutes;
+     the Python client documents 5 attempts. Do not probe this endpoint blindly.
+   - `71234`: malformed request.
 
-6. `POST /cgi/getBusy` reports the single-session state:
+6. After login, `GET /` returns the authenticated shell. It contains the per-session
+   token used by the encrypted RPC layer:
+
+   ```html
+   <script type="text/javascript">var token="...";</script>
+   ```
+
+   Send it as the `TokenID` header on `/cgi_gdpr` requests, together with the
+   `JSESSIONID` cookie.
+
+7. `POST /cgi/getBusy` reports the single-session state:
 
    ```json
    { "isLogined": 0, "isBusy": 1, "ret": 0 }
@@ -57,7 +71,8 @@ The login flow is the TP-Link "GDPR encrypt" scheme (`INCLUDE_LOGIN_GDPR_ENCRYPT
    re-login when the session expires, and treat `isBusy` carefully. `POST /cgi/clearBusy` is
    called by the UI after page loads.
 
-7. `POST /cgi/logout` ends the session. It returns `500` when there is no session.
+8. `POST /cgi/logout` ends the session. It returns `500` when there is no session. The
+   authenticated UI logs out through the act layer (`CGI /cgi/logout`).
 
 The server-side client must keep the cookie jar and reuse the session across requests. There is
 no benefit in exposing the router session to the browser.
@@ -79,17 +94,36 @@ no benefit in exposing the router session to the browser.
 
 ## Post-login `act` layer
 
-The authenticated UI uses a batched RPC layer:
+The authenticated UI uses a batched RPC layer. Requests are AES-encrypted and
+RSA-signed, then posted to `/cgi_gdpr` as a form body:
+
+```
+sign=<raw RSA signature>\r\ndata=<base64 AES ciphertext>\r\n
+```
+
+The signature input for non-login requests is `h=<md5>&s=<seq + data.length>`.
+The AES key and IV are the ones sent during login, and the response is AES-encrypted
+with the same pair.
+
+Act types: `GET=1`, `SET=2`, `ADD=3`, `DEL=4`, `GL=5`, `GS=6`, `OP=7`, `CGI=8`.
+
+A batch body is built as:
+
+```
+1&6\r
+[OID#stack#pstack]0,3\r\nattr1\r\nattr2\r\nattr3\r\n[OID2#stack#pstack]1,1\r\nattr\r\n
+```
+
+The response is decrypted text made of `[slot]` headers followed by `key=value`
+lines. Slots map to the order of the acts in the request; repeated slots become arrays.
+
+Example calls:
 
 ```js
 $.act(ACT_GET, IGD_DEV_INFO, null, null, ["modelName", "description", "X_TP_IsFD"]);
 $.act(ACT_CGI, "/cgi/info");
 $.exe();
 ```
-
-`$.act` and the `ACT_*` constants are defined in the post-login bundle, not in the login
-bundle. The exact batch endpoint and payload shape still need to be confirmed against a live
-session (or a known-good implementation such as `tplinkrouterc6u`).
 
 OIDs relevant to the dashboard, from `/js/oid_str.js`:
 
@@ -105,20 +139,26 @@ OIDs relevant to the dashboard, from `/js/oid_str.js`:
 
 The full list is in the router's `/js/oid_str.js` (about 16 KB of `var OID = "..."` entries).
 
+Reference implementation: [`tplinkrouterc6u`](https://github.com/AlexandrErohin/TP-Link-Archer-C6U),
+class `TPLinkMRClient` in `tplinkrouterc6u/client/mr.py`. It supports Mercusys 4G models
+(MB118-4G is listed; MB115-4G is not, but the firmware matches).
+
 ## Local credential issue
 
 The local `.env` contains `ROUTER_PASSWORD` wrapped in double quotes, and the password itself
 contains double quotes. Bun/dotenv stops at the first inner quote, so
 `process.env.ROUTER_PASSWORD` has length 1. The raw line has 23 characters and quotes at
-positions 1, 3, 21 and 23. The server should parse the raw line, strip only the outer quotes,
-and keep the inner characters. The login probe still returns `71234` for every de-quoted
-variant, so the stored password may be stale or the account may be in a locked state. Confirm
-the password before relying on live data.
+positions 1, 3, 21 and 23. The server should parse the raw line and strip only the outer quotes.
+
+With the corrected login request, the de-quoted value returns `71233` (wrong password) and
+`currAuthTimes` 3. The protocol is verified, but the stored password is not accepted. Fix the
+password in `.env` before relying on live data. Do not keep retrying: the router locks the
+account after a handful of failures.
 
 ## Diagnostic scripts
 
-- `scripts/router-probe.ts` - logs in, prints session state and the authenticated page surface.
-- `scripts/login-candidates.ts` - tries raw `.env` password interpretations without printing them.
+- `scripts/router-probe.ts` - full flow: getParm, login, token, firmware, LTE, SMS. Prints
+  summaries and never prints the password or session token.
 - `scripts/verify-crypto.ts` - compares the TypeScript crypto against the router's own
   `encrypt.js`/`tpEncrypt.js` for a fixed test input. All three outputs match.
 

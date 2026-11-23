@@ -287,7 +287,13 @@ async function main() {
 			attrs: ['index', 'from', 'content', 'receivedTime', 'unread'],
 		},
 	]);
-	console.log('sms:', JSON.stringify(sms.values).slice(0, 800));
+	const smsSlot = sms.values['1'];
+	const smsRecords = Array.isArray(smsSlot) ? smsSlot : smsSlot ? [smsSlot] : [];
+	const unreadSms = smsRecords.filter(
+		(record) =>
+			record && typeof record === 'object' && (record as Record<string, string>).unread === '1',
+	).length;
+	console.log(`sms: ${smsRecords.length} messages, ${unreadSms} unread`);
 
 	await post('cgi/logout');
 	console.log('logged out');

@@ -17,7 +17,7 @@
   }
 </script>
 
-<nav class="mobile-nav glass glass-strong liquid-target" aria-label="Main">
+<nav class="mobile-nav glass glass-strong" aria-label="Main">
   {#each items as item}
     {@const Icon = item.icon}
     <a
@@ -45,28 +45,43 @@
       z-index: 30;
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      padding: 0.4rem;
-      border-radius: 1.25rem;
+      padding: 0.3rem;
+      border-radius: var(--radius-lg);
     }
 
     a {
+      position: relative;
       display: grid;
       justify-items: center;
-      gap: 0.2rem;
-      padding: 0.45rem 0.2rem;
-      border-radius: 0.8rem;
+      gap: 0.15rem;
+      padding: 0.4rem 0.15rem;
+      border-radius: var(--radius);
       color: var(--text-dim);
-      font-size: 0.66rem;
-      font-weight: 600;
+      font-family: var(--font-mono);
+      font-size: 0.625rem;
+      font-weight: 400;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
       transition:
         background 0.15s ease,
         color 0.15s ease;
     }
 
     a.active {
-      background: color-mix(in oklch, var(--accent) 16%, transparent);
-      color: var(--accent);
-      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.08);
+      background: rgb(255 255 255 / 0.06);
+      color: var(--text);
+    }
+
+    a.active::before {
+      content: '';
+      position: absolute;
+      top: 0.15rem;
+      left: 50%;
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: var(--accent);
+      transform: translateX(-50%);
     }
   }
 </style>

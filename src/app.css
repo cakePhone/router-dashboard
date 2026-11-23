@@ -1,30 +1,46 @@
+@font-face {
+	font-family: 'Geist';
+	src: url('/fonts/geist-variable.woff2') format('woff2-variations');
+	font-weight: 100 900;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: 'Geist Mono';
+	src: url('/fonts/geist-mono-variable.woff2') format('woff2-variations');
+	font-weight: 100 900;
+	font-style: normal;
+	font-display: swap;
+}
+
 :root {
 	color-scheme: dark;
-	--bg: oklch(0.13 0.02 255);
-	--bg-deep: oklch(0.08 0.015 260);
-	--surface: oklch(0.12 0.015 260 / 0.46);
-	--surface-strong: oklch(0.12 0.015 260 / 0.62);
-	--surface-soft: oklch(0.12 0.015 260 / 0.32);
-	--border: oklch(0.96 0.01 250 / 0.16);
-	--border-strong: oklch(0.96 0.01 250 / 0.26);
-	--text: oklch(0.98 0.005 250);
-	--text-muted: oklch(0.8 0.015 250);
-	--text-dim: oklch(0.64 0.015 250);
-	--accent: oklch(0.76 0.16 255);
-	--accent-strong: oklch(0.68 0.18 255);
-	--accent-teal: oklch(0.78 0.13 180);
-	--accent-2: oklch(0.75 0.14 215);
-	--success: oklch(0.78 0.16 150);
-	--warn: oklch(0.84 0.15 85);
-	--danger: oklch(0.7 0.19 25);
-	--radius-lg: 1.5rem;
-	--radius: 1rem;
-	--radius-sm: 0.75rem;
-	--shadow: 0 30px 80px -40px oklch(0 0 0 / 0.9), inset 0 1px 0 oklch(1 0 0 / 0.08);
-	--font-sans:
-		-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue',
-		'Segoe UI', system-ui, sans-serif;
-	--font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+	--bg: #000;
+	--bg-deep: #000;
+	--surface: rgb(60 60 60 / 0.6);
+	--surface-strong: rgb(60 60 60 / 0.72);
+	--surface-soft: rgb(60 60 60 / 0.35);
+	--border: rgb(244 244 244 / 0.12);
+	--border-strong: rgb(244 244 244 / 0.24);
+	--text: #fff;
+	--text-muted: rgb(216 217 217);
+	--text-dim: rgb(155 157 157);
+	--accent: rgb(200 16 46);
+	--accent-strong: rgb(200 16 46);
+	--accent-teal: #fff;
+	--accent-2: rgb(255 199 0);
+	--accent-blue: rgb(0 47 108);
+	--success: #fff;
+	--warn: rgb(255 199 0);
+	--danger: rgb(200 16 46);
+	--radius-lg: 0.5rem;
+	--radius: 0.375rem;
+	--radius-sm: 0.25rem;
+	--shadow: 0 20px 50px -30px rgb(0 0 0 / 0.8);
+	--wallpaper-color: #000;
+	--font-sans: 'Geist', system-ui, sans-serif;
+	--font-mono: 'Geist Mono', ui-monospace, monospace;
 	--ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -50,8 +66,8 @@ body {
 	background: var(--bg-deep);
 	color: var(--text);
 	font-family: var(--font-sans);
-	font-size: 15px;
-	line-height: 1.55;
+	font-size: 14px;
+	line-height: 1.45;
 	-webkit-font-smoothing: antialiased;
 	text-rendering: optimizeLegibility;
 	overflow-x: hidden;
@@ -69,21 +85,21 @@ h1,
 h2,
 h3,
 h4 {
-	font-weight: 650;
+	font-weight: 500;
 	line-height: 1.15;
 	text-wrap: balance;
 }
 
 h1 {
-	font-size: 2rem;
+	font-size: 1.75rem;
 }
 
 h2 {
-	font-size: 1.35rem;
+	font-size: 1.25rem;
 }
 
 h3 {
-	font-size: 1.02rem;
+	font-size: 1rem;
 }
 
 p {
@@ -92,7 +108,7 @@ p {
 
 @media (max-width: 640px) {
 	h1 {
-		font-size: 1.7rem;
+		font-size: 1.5rem;
 	}
 }
 
@@ -118,12 +134,12 @@ svg {
 }
 
 .lucide {
-	stroke-width: 1.8;
+	stroke-width: 1.6;
 }
 
 :focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 3px;
+	outline: 2px solid var(--accent-2);
+	outline-offset: 2px;
 }
 
 ::selection {
@@ -167,65 +183,20 @@ svg {
 
 .glass {
 	position: relative;
-	background: var(--surface);
+	background: color-mix(in oklch, var(--wallpaper-color) 6%, var(--surface));
 	border: 1px solid var(--border);
 	border-radius: var(--radius-lg);
 	box-shadow: var(--shadow);
-	backdrop-filter: blur(36px) saturate(180%);
-	-webkit-backdrop-filter: blur(36px) saturate(180%);
+	backdrop-filter: blur(45px);
+	-webkit-backdrop-filter: blur(45px);
 }
 
 .glass-soft {
-	background: var(--surface-soft);
+	background: color-mix(in oklch, var(--wallpaper-color) 6%, var(--surface-soft));
 }
 
 .glass-strong {
-	background: var(--surface-strong);
-}
-
-.liquid-target {
-	position: relative;
-	z-index: 2;
-}
-
-.liquid-target > :not([data-liquid-ignore]) {
-	position: relative;
-	z-index: 3;
-	pointer-events: auto;
-}
-
-/* liquidGL paints the refracted backdrop on a canvas inside each target, at
-   z-index -1, so it sits above the element background and below its children.
-   The lens samples the background photo, so the pane needs a dimmed sheen over
-   the canvas to keep text legible. */
-:root[data-glass='on'] .liquid-target::after {
-	content: '';
-	position: absolute;
-	inset: 0;
-	z-index: 0;
-	pointer-events: none;
-	border-radius: inherit;
-	background:
-		linear-gradient(155deg, oklch(1 0 0 / 0.07), oklch(1 0 0 / 0.01) 45%, oklch(1 0 0 / 0.04)),
-		oklch(0.1 0.01 260 / 0.12);
-	box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12);
-}
-
-:root[data-glass='on'] .liquid-target.glass-strong::after {
-	background:
-		linear-gradient(155deg, oklch(1 0 0 / 0.08), oklch(1 0 0 / 0.015) 45%, oklch(1 0 0 / 0.05)),
-		oklch(0.08 0.01 260 / 0.18);
-	box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14);
-}
-
-/* Panels share one lens canvas anchored to the body, which paints at z-index 1.
-   `isolation` on the shell traps the panel z-index inside a z-index 0 group and
-   leaves that canvas over the panel text, so the shell drops it while glass is
-   on. liquidGL then sets `background: none` and `backdrop-filter: none` inline on
-   every target, so the lens supplies the pane and the sheen above gives it a
-   surface. */
-:root[data-glass='on'] .app-shell {
-	isolation: auto;
+	background: color-mix(in oklch, var(--wallpaper-color) 4%, var(--surface-strong));
 }
 
 /* Buttons */
@@ -234,15 +205,18 @@ svg {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 0.5rem;
-	height: 40px;
-	padding: 0 0.95rem;
+	gap: 0.4rem;
+	height: 38px;
+	padding: 0 0.9rem;
 	border: 1px solid transparent;
-	border-radius: 0.8rem;
+	border-radius: var(--radius);
 	background: transparent;
 	color: var(--text);
-	font-size: 0.9rem;
-	font-weight: 600;
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	font-weight: 400;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
 	text-decoration: none;
 	white-space: nowrap;
 	transition:
@@ -253,8 +227,8 @@ svg {
 }
 
 .btn svg {
-	width: 18px;
-	height: 18px;
+	width: 16px;
+	height: 16px;
 }
 
 .btn:hover {
@@ -272,25 +246,25 @@ svg {
 }
 
 .btn-primary {
-	background: linear-gradient(180deg, oklch(0.78 0.15 255), var(--accent-strong));
-	color: oklch(0.99 0 0);
-	box-shadow: 0 8px 20px -12px oklch(0 0 0 / 0.6);
+	background: var(--text);
+	color: #000;
+	box-shadow: none;
 }
 
 .btn-ghost {
-	background: color-mix(in oklch, var(--surface-soft) 70%, transparent);
-	border-color: var(--border);
+	background: transparent;
+	border-color: transparent;
 }
 
 .btn-ghost:hover {
-	background: var(--surface);
-	border-color: var(--border-strong);
+	background: rgb(255 255 255 / 0.06);
+	border-color: var(--border);
 }
 
 .btn-soft {
-	background: color-mix(in oklch, var(--accent) 12%, transparent);
-	border-color: color-mix(in oklch, var(--accent) 25%, transparent);
-	color: var(--accent);
+	background: rgb(255 255 255 / 0.06);
+	border-color: var(--border);
+	color: var(--text);
 }
 
 .btn-danger {
@@ -323,16 +297,15 @@ svg {
 .textarea,
 .select {
 	width: 100%;
-	padding: 0.7rem 0.85rem;
+	padding: 0.65rem 0.75rem;
 	border: 1px solid var(--border);
-	border-radius: 0.8rem;
-	background: color-mix(in oklch, var(--bg-deep) 60%, transparent);
+	border-radius: var(--radius);
+	background: rgb(0 0 0 / 0.4);
 	color: var(--text);
-	font-size: 0.92rem;
+	font-size: 0.875rem;
 	transition:
 		border-color 0.18s var(--ease),
-		background 0.18s var(--ease),
-		box-shadow 0.18s var(--ease);
+		background 0.18s var(--ease);
 }
 
 .input::placeholder,
@@ -343,10 +316,11 @@ svg {
 .input:focus,
 .textarea:focus,
 .select:focus {
-	outline: none;
-	border-color: color-mix(in oklch, var(--accent) 60%, transparent);
-	background: var(--surface-soft);
-	box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 14%, transparent);
+	outline: 2px solid var(--accent-2);
+	outline-offset: 1px;
+	border-color: var(--accent-2);
+	background: rgb(0 0 0 / 0.55);
+	box-shadow: none;
 }
 
 .textarea {
@@ -360,10 +334,11 @@ svg {
 }
 
 .field-label {
-	color: var(--text-muted);
-	font-size: 0.78rem;
-	font-weight: 600;
-	letter-spacing: 0.03em;
+	color: var(--text-dim);
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	font-weight: 400;
+	letter-spacing: 0.06em;
 	text-transform: uppercase;
 }
 
@@ -384,7 +359,7 @@ svg {
 	padding: 0;
 	border: 1px solid var(--border-strong);
 	border-radius: 999px;
-	background: color-mix(in oklch, var(--bg-deep) 70%, transparent);
+	background: rgb(0 0 0 / 0.4);
 	transition:
 		background 0.2s var(--ease),
 		border-color 0.2s var(--ease);
@@ -405,13 +380,13 @@ svg {
 }
 
 .switch[aria-checked='true'] {
-	border-color: color-mix(in oklch, var(--accent) 60%, transparent);
-	background: color-mix(in oklch, var(--accent) 28%, transparent);
+	border-color: var(--accent);
+	background: var(--accent);
 }
 
 .switch[aria-checked='true']::after {
 	transform: translateX(20px);
-	background: var(--accent);
+	background: #fff;
 }
 
 /* Badges */
@@ -420,54 +395,45 @@ svg {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.35rem;
-	height: 24px;
-	padding: 0 0.55rem;
-	border: 1px solid var(--border);
-	border-radius: 999px;
-	background: var(--surface-soft);
 	color: var(--text-muted);
-	font-size: 0.7rem;
-	font-weight: 650;
-	letter-spacing: 0.04em;
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	font-weight: 400;
+	letter-spacing: 0.06em;
+	line-height: 1.25;
 	text-transform: uppercase;
 	white-space: nowrap;
 }
 
 .badge .dot {
-	width: 6px;
-	height: 6px;
+	width: 5px;
+	height: 5px;
 	border-radius: 50%;
 	background: currentColor;
 }
 
+.badge-neutral {
+	color: var(--text-muted);
+}
+
 .badge-success {
-	border-color: color-mix(in oklch, var(--success) 35%, transparent);
-	background: color-mix(in oklch, var(--success) 12%, transparent);
-	color: var(--success);
+	color: var(--text);
 }
 
 .badge-warn {
-	border-color: color-mix(in oklch, var(--warn) 35%, transparent);
-	background: color-mix(in oklch, var(--warn) 12%, transparent);
 	color: var(--warn);
 }
 
 .badge-danger {
-	border-color: color-mix(in oklch, var(--danger) 35%, transparent);
-	background: color-mix(in oklch, var(--danger) 12%, transparent);
 	color: var(--danger);
 }
 
 .badge-accent {
-	border-color: color-mix(in oklch, var(--accent) 35%, transparent);
-	background: color-mix(in oklch, var(--accent) 12%, transparent);
 	color: var(--accent);
 }
 
 .badge-violet {
-	border-color: color-mix(in oklch, var(--accent-2) 35%, transparent);
-	background: color-mix(in oklch, var(--accent-2) 12%, transparent);
-	color: var(--accent-2);
+	color: var(--text-dim);
 }
 
 /* Tables */
@@ -526,15 +492,7 @@ svg {
 
 .skeleton {
 	border-radius: var(--radius-sm);
-	background: linear-gradient(90deg, var(--surface-soft), var(--surface), var(--surface-soft));
-	background-size: 200% 100%;
-	animation: shimmer 1.4s ease infinite;
-}
-
-@keyframes shimmer {
-	to {
-		background-position: -200% 0;
-	}
+	background: rgb(60 60 60 / 0.4);
 }
 
 .spinner {

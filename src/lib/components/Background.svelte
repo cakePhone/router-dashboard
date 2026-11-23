@@ -16,6 +16,7 @@
       fetchpriority="high"
     />
     <div class="scrim"></div>
+    <div class="dots"></div>
   </div>
   <div class="credit">
     <span>
@@ -47,28 +48,34 @@
     height: 100%;
     object-fit: cover;
     object-position: center;
+    filter: grayscale(1) blur(24px) brightness(0.5) contrast(1.1);
+    transform: scale(1.08);
   }
 
   .scrim {
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(
-        180deg,
-        oklch(0.06 0.01 260 / 0.4),
-        oklch(0.06 0.01 260 / 0.58) 48%,
-        oklch(0.06 0.01 260 / 0.78)
-      ),
-      radial-gradient(120% 90% at 50% 0%, transparent 30%, oklch(0.04 0.01 260 / 0.42) 100%);
+    background: linear-gradient(
+      180deg,
+      rgb(0 0 0 / 0.35),
+      rgb(0 0 0 / 0.55) 55%,
+      rgb(0 0 0 / 0.75)
+    );
+  }
+
+  .dots {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, rgb(255 255 255 / 0.22) 1px, transparent 1.5px);
+    background-size: 16px 16px;
+    opacity: 0.16;
+    mix-blend-mode: difference;
+    mask-image: linear-gradient(180deg, black, transparent 85%);
+    -webkit-mask-image: linear-gradient(180deg, black, transparent 85%);
   }
 
   .fallback {
-    background: linear-gradient(
-      180deg,
-      oklch(0.12 0.01 260),
-      var(--bg-deep) 60%,
-      oklch(0.06 0.005 260)
-    );
+    background: radial-gradient(120% 100% at 50% 0%, rgb(60 60 60 / 0.5), #000 65%);
   }
 
   .credit {
@@ -78,18 +85,18 @@
     z-index: 40;
     max-width: min(90vw, 28rem);
     overflow: hidden;
-    padding: 0.35rem 0.65rem;
-    border: 1px solid oklch(1 0 0 / 0.14);
-    border-radius: 999px;
-    background: oklch(0.1 0.01 260 / 0.42);
-    box-shadow: 0 8px 30px -12px oklch(0 0 0 / 0.6);
+    padding: 0.35rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: rgb(60 60 60 / 0.6);
     color: var(--text-muted);
-    font-size: 0.66rem;
-    letter-spacing: 0.01em;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.02em;
     text-overflow: ellipsis;
     white-space: nowrap;
-    backdrop-filter: blur(20px) saturate(160%);
-    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(45px);
+    -webkit-backdrop-filter: blur(45px);
   }
 
   .credit a {
@@ -98,7 +105,7 @@
   }
 
   .credit a:hover {
-    color: var(--accent);
+    color: var(--accent-2);
     text-decoration: underline;
     text-underline-offset: 2px;
   }

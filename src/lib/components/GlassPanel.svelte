@@ -18,7 +18,7 @@
 
 <svelte:element
   this={as}
-  class="glass panel liquid-target panel-{padding} glass-{tone} {className}"
+  class="glass panel panel-{padding} glass-{tone} {className}"
 >
   {@render children()}
 </svelte:element>

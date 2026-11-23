@@ -65,7 +65,7 @@
   }
 
   .track {
-    stroke: color-mix(in oklch, var(--text-dim) 18%, transparent);
+    stroke: rgb(255 255 255 / 0.15);
   }
 
   .value {
@@ -94,13 +94,16 @@
   }
 
   .center strong {
-    font-size: 1.05rem;
+    font-family: var(--font-mono);
+    font-size: 1rem;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
 
   .center span {
     color: var(--text-dim);
-    font-size: 0.66rem;
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }

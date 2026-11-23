@@ -1,36 +1,31 @@
 # Router Dashboard
 
-A fast, server-rendered dashboard for the **Mercusys MB115-4G** router.
-
-The stock web UI is slow, clunky and runs entirely on the router's tiny CPU. This
-project moves all router work to a local SvelteKit server: the browser receives
-normalized HTML and JSON, while the server handles login, encryption, session
-management and polling. The router's UI never loads in your browser.
+A local dashboard for the **Mercusys MB115-4G** router, built with SvelteKit and Bun.
 
 ## Features
 
-- **SSR dashboard** with connection, LTE, data usage, Wi-Fi, clients, SMS and system health.
+- **Router overview** with connection, LTE, data usage, Wi-Fi, clients, SMS and system health.
 - **Network page** with WAN/LAN details, topology, Wi-Fi toggles, client search and DHCP leases.
 - **SMS page** with inbox, unread filter, search, send, mark read, delete and a USSD console.
 - **Settings page** with safe Wi-Fi toggles, reboot, session reset, health checks and read-only router details.
-- **Live updates** over Server-Sent Events, with the initial render fully server-side.
+- **Live updates** over Server-Sent Events.
 - **Demo mode** with realistic mock data for development and UI work.
-- **Apple-inspired liquid glass** powered by [liquidGL](https://liquidgl.naughtyduk.com) on the navigation and panels, with a CSS glass fallback and automatic opt-out on narrow screens or reduced motion.
+- **Nothing OS 5 inspired frosted shell** with Geist and Geist Mono, the site's 45px blur material and a 60% dark tint.
 - **Daily Unsplash background** with per-day caching, photographer attribution and a static gradient fallback.
 - **Typed router client** with a serialized request queue, cookie jar, re-login and a wrong-password cooldown.
 
 ## Stack
 
-| Layer                     | Choice                                           |
-| ------------------------- | ------------------------------------------------ |
-| Framework                 | SvelteKit 3.4 with Svelte 5 runes                |
-| Toolchain                 | Vite+ 1.7 (`vp`)                                 |
-| Package manager / runtime | Bun 1.4                                          |
-| Server adapter            | `@sveltejs/adapter-node`                         |
-| Tests                     | Vitest 5 via `vite-plus/test`                    |
-| Icons                     | `lucide-svelte`                                  |
-| Glass effect              | liquidGL v3.0.0, vendored under `static/vendor/` |
-| Design language           | Apple HIG inspired, SF system font stack         |
+| Layer                     | Choice                                      |
+| ------------------------- | ------------------------------------------- |
+| Framework                 | SvelteKit 3.4 with Svelte 5 runes           |
+| Toolchain                 | Vite+ 1.7 (`vp`)                            |
+| Package manager / runtime | Bun 1.4                                     |
+| Server adapter            | `@sveltejs/adapter-node`                    |
+| Tests                     | Vitest 5 via `vite-plus/test`               |
+| Icons                     | `lucide-svelte`                             |
+| Glass effect              | CSS frost, 45px blur, 60% dark              |
+| Design language           | Nothing OS 5 inspired, Geist and Geist Mono |
 
 The dev server, type check, tests and production build all run under Bun. No
 system Node installation is required.
@@ -114,7 +109,7 @@ docker compose restart dashboard
 
 ## Docker Compose
 
-The compose file builds a production image and runs the same SSR server. Docker
+The compose file builds a production image and runs the same SvelteKit server. Docker
 Engine with Compose v2 is the only requirement.
 
 ```bash
@@ -183,15 +178,15 @@ publishes:
 http://100.64.0.1:3000/
 ```
 
-HTTPS through Tailscale Serve, which proxies the loopback listener and
+HTTPS through Tailscale Serve, which forwards to the loopback listener and
 terminates TLS with the node certificate:
 
 ```text
 https://dashboard.example.ts.net:8444/
 ```
 
-Use the Serve URL for anything that submits a form: adapter-node rejects form
-actions that arrive on the plain HTTP origin.
+Forms work on both routes. The app trusts the tailnet HTTP and Serve HTTPS
+origins in `csrf.trustedOrigins` in `vite.config.ts`.
 
 ```bash
 tailscale serve --bg --https=8444 http://127.0.0.1:3000
@@ -201,7 +196,7 @@ tailscale serve status
 Run these commands on the host that runs Docker and Tailscale, not inside the
 container.
 
-This deployment uses port `8444` because port `443` already proxies another
+This deployment uses port `8444` because port `443` already serves another
 service on this host. `tailscale serve status` prints the resulting URL, for
 example:
 
@@ -217,10 +212,10 @@ the machine. Remove only this handler with:
 tailscale serve --https=8444 off
 ```
 
-Use the HTTPS tailnet URL for the dashboard. The loopback HTTP listener is the
-upstream for Serve and the healthcheck; adapter-node rejects form actions on the
-plain HTTP origin. Tailscale terminates HTTPS and preserves the original `Host`
-header, so the default adapter-node origin handling keeps form actions working.
+The loopback HTTP listener is the upstream for Serve and the healthcheck. Forms
+work on both the tailnet HTTP route and the Serve HTTPS route because
+`csrf.trustedOrigins` includes both origins. Tailscale terminates HTTPS and
+preserves the original `Host` header.
 
 ### Access control
 
@@ -247,7 +242,7 @@ sent to tailnet clients.
 
 ```mermaid
 graph LR
-  Browser[Browser] -->|SSR HTML and SSE| Kit[SvelteKit server]
+  Browser[Browser] -->|HTML and SSE| Kit[SvelteKit server]
   Kit --> Client[RouterClient]
   Client -->|HTTPS + AES/RSA| Router[MB115-4G]
 ```
@@ -260,7 +255,7 @@ graph LR
 - `src/lib/server/unsplash.ts` fetches and caches the daily background.
 - `src/routes/api/stream/+server.ts` streams snapshots over SSE.
 - `src/routes/api/snapshot/+server.ts` and `/api/health` expose JSON diagnostics.
-- `src/lib/components/` contains the glass design system and dashboard widgets.
+- `src/lib/components/` contains the frosted design system and dashboard widgets.
 - `src/lib/components/Background.svelte` renders the daily photo, scrim and attribution.
 - `src/routes/` contains the Overview, Network, Messages and Settings pages.
 
@@ -269,9 +264,9 @@ The client keeps one management session, serializes every act batch, reuses a
 session. A wrong password is cached for 120 seconds so a polling loop cannot burn
 the router's lockout budget.
 
-The shell uses a translucent glass token set in `src/app.css`, the SF system
-font stack on Apple devices, and liquidGL on the navigation and panels. The
-ambient wash and rings were removed; the background is a static photo.
+The shell uses Geist and Geist Mono, the Nothing site's 45px frost material at
+60% dark, and the Nothing brand red and yellow tokens. The background is a
+blurred monochrome photo with a dot-matrix layer.
 
 ## Security notes
 
@@ -298,12 +293,11 @@ ambient wash and rings were removed; the background is a static photo.
 - SSID and Wi-Fi password editing are not implemented. The verified MB115 act
   path exposes enable/disable, not those fields. Use the router UI for them.
 - Firmware updates and DHCP reservation editing are not implemented.
-- SMS reads page 1 of the inbox.
+- The Messages page reads page 1 of the SIM inbox. Sending depends on the SIM
+  and carrier.
 - USSD is experimental, runs on the modem and can take up to 15 seconds.
 - The daily background requires `UNSPLASH_ACCESS_KEY` and internet access to
   `images.unsplash.com`; without it, the static gradient is used.
-- liquidGL is disabled on screens narrower than 900px and when reduced motion is
-  requested. The CSS glass fallback is always available.
 
 ## Development
 
@@ -321,12 +315,7 @@ corrected login request shape and the Unsplash daily cache and attribution.
 ## Credits
 
 - Protocol reference: [`tplinkrouterc6u`](https://github.com/AlexandrErohin/TP-Link-Archer-C6U).
-- Liquid glass: [liquidGL](https://liquidgl.naughtyduk.com) by NaughtyDuk, MIT.
+- Typefaces: [Geist and Geist Mono](https://vercel.com/font) by Vercel, OFL. They are self-hosted under `static/fonts/`; the license is `static/fonts/OFL.txt`.
 - Icons: [Lucide](https://lucide.dev), ISC.
 - Background photos: [Unsplash](https://unsplash.com), with photographer attribution in the UI.
-- Design guidance: [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/), Liquid Glass and Materials.
-
-The vendored liquidGL license is in `static/vendor/liquidGL.LICENSE`.
-
-This project is not affiliated with Apple. It uses the system SF font stack on
-Apple devices and does not bundle SF Pro or SF Symbols; the icons are Lucide.
+- Design reference: [Nothing OS 5.0](https://nothing.community/d/61730-nothing-os-50-new-features-explained) and the Nothing site's frost and brand tokens. This project is not affiliated with Nothing.

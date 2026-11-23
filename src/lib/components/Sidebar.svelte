@@ -25,7 +25,7 @@
   }
 </script>
 
-<aside class="sidebar glass glass-strong liquid-target">
+<aside class="sidebar glass glass-strong">
   <div class="sidebar-inner">
     <a class="brand" href="/" aria-label="Router dashboard home">
       <span class="brand-mark"><RouterIcon size={22} /></span>
@@ -59,9 +59,6 @@
         </div>
         <span class="badge badge-{modeTone}"><span class="dot"></span>{modeLabel}</span>
       </div>
-      <p class="sidebar-note">
-        All router traffic is proxied by this server. The router UI never loads in your browser.
-      </p>
     </div>
   </div>
 </aside>
@@ -77,33 +74,41 @@
   .sidebar-inner {
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: 1rem;
     height: 100%;
-    padding: 1rem;
+    padding: 0.75rem;
     overflow-y: auto;
   }
 
   .brand {
     display: flex;
     align-items: center;
-    gap: 0.7rem;
-    padding: 0.35rem;
-    border-radius: 0.9rem;
+    gap: 0.6rem;
+    padding: 0.25rem;
+    border-radius: var(--radius);
   }
 
   .brand-mark {
+    position: relative;
     display: grid;
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     place-items: center;
-    border: 1px solid color-mix(in oklch, var(--accent) 25%, transparent);
-    border-radius: 0.9rem;
-    background: linear-gradient(
-      135deg,
-      color-mix(in oklch, var(--accent) 22%, transparent),
-      color-mix(in oklch, var(--accent-teal) 22%, transparent)
-    );
-    color: var(--accent);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--text);
+    color: #000;
+  }
+
+  .brand-mark::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
   }
 
   .brand-copy {
@@ -112,32 +117,37 @@
   }
 
   .brand-copy strong {
-    font-size: 0.95rem;
+    font-size: 0.875rem;
+    font-weight: 500;
   }
 
   .brand-copy span {
     color: var(--text-dim);
-    font-size: 0.68rem;
-    letter-spacing: 0.08em;
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 
   .nav {
     display: grid;
-    gap: 0.25rem;
+    gap: 0.125rem;
   }
 
   .nav-item {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 0.7rem;
-    padding: 0.62rem 0.7rem;
+    gap: 0.55rem;
+    padding: 0.5rem 0.6rem;
     border: 1px solid transparent;
-    border-radius: 0.8rem;
-    color: var(--text-muted);
-    font-size: 0.9rem;
-    font-weight: 550;
+    border-radius: var(--radius);
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     transition:
       background 0.18s var(--ease),
       border-color 0.18s var(--ease),
@@ -145,25 +155,32 @@
   }
 
   .nav-item:hover {
-    background: color-mix(in oklch, var(--surface-soft) 80%, transparent);
+    background: rgb(255 255 255 / 0.04);
     color: var(--text);
   }
 
   .nav-item.active {
-    border-color: color-mix(in oklch, var(--accent) 32%, transparent);
-    background: color-mix(in oklch, var(--accent) 18%, transparent);
+    border-color: var(--border);
+    background: rgb(255 255 255 / 0.06);
     color: var(--text);
-    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.08);
   }
 
   .nav-item.active :global(svg) {
-    color: var(--accent);
+    color: var(--text);
   }
 
+  .nav-item.active::after {
+    content: '';
+    width: 4px;
+    height: 4px;
+    margin-left: auto;
+    border-radius: 50%;
+    background: var(--accent);
+  }
 
   .sidebar-footer {
     display: grid;
-    gap: 0.75rem;
+    gap: 0.5rem;
     margin-top: auto;
   }
 
@@ -171,21 +188,21 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0.55rem;
-    padding: 0.65rem;
+    gap: 0.5rem;
+    padding: 0.55rem;
     border: 1px solid var(--border);
-    border-radius: 0.9rem;
-    background: color-mix(in oklch, var(--surface-soft) 75%, transparent);
+    border-radius: var(--radius);
+    background: rgb(255 255 255 / 0.05);
   }
 
   .host-icon {
     display: grid;
-    width: 30px;
-    height: 30px;
+    width: 26px;
+    height: 26px;
     place-items: center;
-    border-radius: 0.6rem;
-    background: color-mix(in oklch, var(--accent-2) 14%, transparent);
-    color: var(--accent-2);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--accent);
   }
 
   .host-copy {
@@ -195,23 +212,20 @@
   .host-label {
     display: block;
     color: var(--text-dim);
-    font-size: 0.62rem;
-    letter-spacing: 0.08em;
+    font-family: var(--font-mono);
+    font-size: 0.5625rem;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 
   .host-copy strong {
     display: block;
     overflow: hidden;
-    font-size: 0.74rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 400;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .sidebar-note {
-    color: var(--text-dim);
-    font-size: 0.7rem;
-    line-height: 1.45;
   }
 
   @media (max-width: 980px) {

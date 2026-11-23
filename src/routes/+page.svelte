@@ -135,11 +135,7 @@
   <title>Overview · Router Dashboard</title>
 </svelte:head>
 
-<PageHeader
-  eyebrow="Mercusys MB115-4G"
-  title="Overview"
-  description="A live, server-rendered view of your router. Every request is proxied by this server, so the router's UI never runs in your browser."
->
+<PageHeader eyebrow="Mercusys MB115-4G" title="Overview">
   {#snippet meta()}
     <Badge
       tone={snapshot?.mode === 'mock' ? 'violet' : connected ? 'success' : 'warn'}

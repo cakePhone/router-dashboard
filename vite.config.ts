@@ -11,6 +11,14 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true,
 			},
 			adapter: adapter({ out: 'build' }),
+			csrf: {
+				trustedOrigins: [
+					'http://127.0.0.1:3000',
+					'http://localhost:3000',
+					'http://100.64.0.1:3000',
+					'https://dashboard.example.ts.net:8444',
+				],
+			},
 		}),
 	],
 	server: {

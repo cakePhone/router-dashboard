@@ -236,7 +236,7 @@
           <span class="eyebrow">Wireless</span>
           <h2>Wi-Fi networks</h2>
         </div>
-        <Badge tone="accent">{wifiBands.length} bands</Badge>
+
       </div>
 
       {#if wifiBands.length === 0}
@@ -290,7 +290,7 @@
           <span class="eyebrow">Clients</span>
           <h2>Connected devices</h2>
         </div>
-        <Badge tone="accent">{devices.length} total</Badge>
+
       </div>
 
       <div class="toolbar">
@@ -331,7 +331,7 @@
           <span class="eyebrow">DHCP</span>
           <h2>Leases</h2>
         </div>
-        <Badge tone="neutral">{data.leases.length} entries</Badge>
+
       </div>
 
       {#if data.leases.length === 0}

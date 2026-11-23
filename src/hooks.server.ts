@@ -1,8 +1,8 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 
-// The dashboard is local-only and uses inline hydration scripts plus liquidGL's
-// dynamically loaded WebGL bundle. A strict CSP would need nonces wired through
-// both, so the app ships the other hardening headers without a CSP for now.
+// The dashboard is local-only and uses SvelteKit's inline hydration script. A
+// strict CSP would need a nonce wired through it, so the app ships the other
+// hardening headers without a CSP for now.
 export const handle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
 

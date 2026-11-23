@@ -919,9 +919,10 @@ export class RouterClient {
 	}
 
 	async sendSms(phone: string, message: string): Promise<void> {
-		if (!/^\+?[0-9][0-9\s()-]{2,24}$/.test(phone)) {
+		const normalized = phone.replace(/[\s()-]/g, '');
+		if (!/^\+?\d{6,15}$/.test(normalized)) {
 			throw new RouterError('Invalid phone number.', 'unsupported', {
-				hint: 'Use digits, spaces, parentheses, hyphens and an optional leading +.',
+				hint: 'Use digits and an optional leading +.',
 			});
 		}
 		if (!message.trim() || message.length > 480) {
@@ -939,7 +940,7 @@ export class RouterClient {
 			{
 				type: ACT.SET,
 				oid: 'LTE_SMS_SENDNEWMSG',
-				attrs: ['index=1', `to=${phone}`, `textContent=${escapeActAttr(message)}`],
+				attrs: ['index=1', `to=${normalized}`, `textContent=${escapeActAttr(message)}`],
 			},
 		]);
 		this.invalidateSnapshot();

@@ -69,7 +69,9 @@
 
   .label {
     color: var(--text-muted);
-    font-size: 0.78rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.02em;
   }
 
   .signal-sm .bars {

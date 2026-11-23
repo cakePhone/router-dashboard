@@ -53,20 +53,21 @@
 
   .stat-label {
     color: var(--text-dim);
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.07em;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 400;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 
   .stat-icon {
     display: grid;
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
     place-items: center;
     border: 1px solid var(--border);
-    border-radius: 0.6rem;
-    background: color-mix(in oklch, var(--surface-soft) 80%, transparent);
+    border-radius: var(--radius-sm);
+    background: rgb(255 255 255 / 0.06);
     color: var(--text-muted);
   }
 
@@ -104,7 +105,9 @@
 
   .stat-value strong {
     overflow: hidden;
+    font-family: var(--font-mono);
     font-size: 1.75rem;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -128,13 +131,14 @@
 
   .unit {
     color: var(--text-dim);
-    font-size: 0.8rem;
-    font-weight: 500;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
   }
 
   .stat-hint {
     color: var(--text-dim);
-    font-size: 0.78rem;
+    font-size: 0.75rem;
   }
 
   .stat-extra {

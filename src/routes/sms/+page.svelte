@@ -121,7 +121,7 @@
           <span class="eyebrow">Inbox</span>
           <h2>Received messages</h2>
         </div>
-        <Badge tone="accent">{messages.length} total</Badge>
+
       </div>
 
       <div class="toolbar">
@@ -159,7 +159,13 @@
       {#if filtered.length === 0}
         <div class="empty">
           <Inbox size={28} />
-          <p>{query ? 'No messages match this search.' : 'No messages in this view.'}</p>
+          <p>
+            {query
+              ? 'No messages match this search.'
+              : filter === 'unread'
+                ? 'No unread messages.'
+                : 'The SIM inbox is empty.'}
+          </p>
         </div>
       {:else}
         <div class="message-list">

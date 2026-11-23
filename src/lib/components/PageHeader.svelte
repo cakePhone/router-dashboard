@@ -44,16 +44,17 @@
 
   .eyebrow {
     color: var(--accent);
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.14em;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 400;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
   }
 
   .description {
     max-width: 68ch;
     color: var(--text-muted);
-    font-size: 0.95rem;
+    font-size: 0.875rem;
   }
 
   .meta {

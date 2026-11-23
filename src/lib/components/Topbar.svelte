@@ -2,21 +2,10 @@
   import { invalidateAll } from '$app/navigation';
   import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import RouterIcon from 'lucide-svelte/icons/router';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
   import type { RouterMode } from '../types';
   import Badge from './Badge.svelte';
 
-  let {
-    section,
-    mode,
-    glassEnabled,
-    onToggleGlass,
-  }: {
-    section: string;
-    mode: RouterMode;
-    glassEnabled: boolean;
-    onToggleGlass: () => void;
-  } = $props();
+  let { section, mode }: { section: string; mode: RouterMode } = $props();
 
   const modeLabel = $derived(mode === 'mock' ? 'Demo data' : mode === 'live' ? 'Live' : 'Setup needed');
   const modeTone = $derived(mode === 'mock' ? 'violet' : mode === 'live' ? 'success' : 'warn');
@@ -33,7 +22,7 @@
   }
 </script>
 
-<header class="topbar glass glass-strong liquid-target">
+<header class="topbar glass glass-strong">
   <div class="topbar-inner">
     <div class="topbar-left">
       <a class="mobile-brand" href="/" aria-label="Router dashboard home">
@@ -57,15 +46,7 @@
         <RefreshCw size={16} class={refreshing ? 'spin' : ''} />
         <span class="hide-sm">Refresh</span>
       </button>
-      <button
-        class="btn btn-ghost btn-sm"
-        onclick={onToggleGlass}
-        aria-pressed={glassEnabled}
-        aria-label="Toggle liquid glass effect"
-      >
-        <Sparkles size={16} />
-        <span class="hide-sm">Glass</span>
-      </button>
+
     </div>
   </div>
 </header>
@@ -96,15 +77,17 @@
   .crumbs {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.35rem;
     color: var(--text-dim);
-    font-size: 0.82rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
 
   .crumb-root {
-    font-size: 0.68rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: inherit;
+    letter-spacing: inherit;
   }
 
   .crumb-sep {
@@ -113,7 +96,7 @@
 
   .crumbs strong {
     color: var(--text);
-    font-weight: 600;
+    font-weight: 400;
   }
 
   .topbar-actions {
@@ -124,13 +107,13 @@
 
   .mobile-brand {
     display: none;
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
     place-items: center;
-    border: 1px solid color-mix(in oklch, var(--accent) 25%, transparent);
-    border-radius: 0.7rem;
-    background: color-mix(in oklch, var(--accent) 10%, transparent);
-    color: var(--accent);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--text);
+    color: #000;
   }
 
   :global(.spin) {

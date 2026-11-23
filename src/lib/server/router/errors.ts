@@ -95,7 +95,21 @@ export function toApiError(error: unknown): ApiError {
 					message: 'The router is not configured.',
 					hint: 'Set ROUTER_PASSWORD in .env, or set ROUTER_MOCK=1 for demo data.',
 				};
-			case 'auth':
+			case 'auth': {
+				const attempts =
+					typeof error.details?.currAuthTimes === 'number'
+						? error.details.currAuthTimes
+						: undefined;
+				const forbid =
+					typeof error.details?.currForbidTime === 'number'
+						? error.details.currForbidTime
+						: undefined;
+				const attemptNote = attempts ? ` (attempt ${attempts})` : '';
+				const lockNote =
+					forbid && forbid > 0
+						? ` The router is locked for about ${Math.ceil(forbid / 60)} more minutes.`
+						: '';
+
 				return {
 					code: 'auth',
 					message:
@@ -105,9 +119,10 @@ export function toApiError(error: unknown): ApiError {
 					ret: error.ret,
 					hint:
 						error.ret === 71233
-							? 'Check ROUTER_PASSWORD in .env. The router locks the account after repeated failures.'
+							? `Check ROUTER_PASSWORD in .env. The router locks the account after repeated failures${attemptNote}.${lockNote}`
 							: (error.hint ?? 'Run bun run probe to inspect the login response.'),
 				};
+			}
 			case 'busy':
 				return {
 					code: 'busy',

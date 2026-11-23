@@ -136,12 +136,11 @@
           />
         </label>
 
-        <div class="tabs" role="tablist" aria-label="Filter messages">
+        <div class="tabs" role="group" aria-label="Filter messages">
           <button
             class="tab"
             class:active={filter === 'all'}
-            role="tab"
-            aria-selected={filter === 'all'}
+            aria-pressed={filter === 'all'}
             onclick={() => (filter = 'all')}
           >
             All
@@ -149,8 +148,7 @@
           <button
             class="tab"
             class:active={filter === 'unread'}
-            role="tab"
-            aria-selected={filter === 'unread'}
+            aria-pressed={filter === 'unread'}
             onclick={() => (filter = 'unread')}
           >
             Unread

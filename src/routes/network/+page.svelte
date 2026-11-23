@@ -305,13 +305,12 @@
           />
         </label>
 
-        <div class="tabs" role="tablist" aria-label="Filter clients">
+        <div class="tabs" role="group" aria-label="Filter clients">
           {#each filters as item}
             <button
               class="tab"
               class:active={filter === item.id}
-              role="tab"
-              aria-selected={filter === item.id}
+              aria-pressed={filter === item.id}
               onclick={() => (filter = item.id)}
             >
               {item.label}

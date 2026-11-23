@@ -322,11 +322,11 @@ export class RouterClient {
 		}
 	}
 
-	private async postCgi(path: string, body?: BodyInit): Promise<Response> {
+	private async postCgi(path: string, body?: BodyInit, headers?: HeadersInit): Promise<Response> {
 		let lastError: unknown;
 
 		for (let attempt = 0; attempt < 3; attempt += 1) {
-			const response = await this.request(path, { method: 'POST', body });
+			const response = await this.request(path, { method: 'POST', body, headers });
 
 			if (response.status === 500 || response.status === 406) {
 				lastError = new RouterProtocolError(`The router returned HTTP ${response.status}.`, {
@@ -498,7 +498,9 @@ export class RouterClient {
 
 		let response: Response;
 		try {
-			response = await this.postCgi('cgi_gdpr', `sign=${sign}\r\ndata=${data}\r\n`);
+			response = await this.postCgi('cgi_gdpr', `sign=${sign}\r\ndata=${data}\r\n`, {
+				'Content-Type': 'application/x-www-form-urlencoded',
+			});
 		} catch (error) {
 			if (error instanceof RouterAuthError && !retried) {
 				this.session = null;

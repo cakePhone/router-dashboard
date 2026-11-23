@@ -16,7 +16,10 @@
   } = $props();
 </script>
 
-<svelte:element this={as} class="glass panel panel-{padding} glass-{tone} {className}">
+<svelte:element
+  this={as}
+  class="glass panel liquid-target panel-{padding} glass-{tone} {className}"
+>
   {@render children()}
 </svelte:element>
 

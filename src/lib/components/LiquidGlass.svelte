@@ -76,19 +76,19 @@
         const result = liquidGL({
           target,
           snapshot,
-          resolution: 1.25,
-          refraction: 0.018,
-          aberration: 0,
-          bevelDepth: 0.055,
-          bevelWidth: 0.12,
-          frost: 0.8,
-          shadow: false,
-          specular: false,
+          resolution: 1.5,
+          refraction: 0.09,
+          aberration: 0.02,
+          bevelDepth: 0.08,
+          bevelWidth: 0.15,
+          frost: 0.12,
+          shadow: true,
+          specular: true,
           reveal: 'fade',
           tilt: false,
           magnify: 1,
           content: false,
-          tint: 'rgba(255, 255, 255, 0.05)',
+          tint: 'rgba(255, 255, 255, 0.1)',
         });
 
         lenses = Array.isArray(result) ? result : [result];

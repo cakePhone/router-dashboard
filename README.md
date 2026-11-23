@@ -86,6 +86,63 @@ To go live, remove `ROUTER_MOCK` or set it to `0`, then set the correct
 `ROUTER_PASSWORD`. See `docs/router-api.md` for the protocol details and the
 current password issue.
 
+## Docker Compose
+
+The compose file builds a production image and runs the same SSR server. Docker
+Engine with Compose v2 is the only requirement.
+
+```bash
+# 1. Create the env file used as the container secret.
+cp .env.example .env
+# edit ROUTER_PASSWORD
+
+# 2. Run with demo data.
+ROUTER_MOCK=1 docker compose up -d --build
+
+# Or run against the live router.
+docker compose up -d --build
+```
+
+Open `http://127.0.0.1:3000`. Useful commands:
+
+```bash
+docker compose ps
+docker compose logs -f dashboard
+docker compose down
+```
+
+The first build compiles the SvelteKit app and installs the full runtime
+dependency set, so the image is roughly 700 MB. Later builds reuse the layer
+cache.
+
+### How the env secret works
+
+Compose mounts `./.env` as the `router_env` secret at
+`/run/secrets/router_env`. The container entrypoint starts as root just long
+enough to copy that file to `/app/.env` with mode `0400`, owned by the
+unprivileged `bun` user, then uses `setpriv` to drop to `bun` before starting
+the server. The host file can therefore be owned by any uid and mode `0600`;
+Docker Compose bind-mounts secrets without changing ownership.
+
+The app reads `ROUTER_PASSWORD` from the raw file, not through a dotenv parser,
+so inner quotes, backslashes and `#` characters survive. `.env.local` is not
+copied into the image; compose passes `ROUTER_MOCK` through the environment
+instead.
+
+### Network and security
+
+- The container publishes port 3000 on `127.0.0.1` only. The dashboard has no
+  login of its own. Change the port mapping only if you trust every host on the
+  network.
+- The container uses the default bridge network, which can reach
+  `192.168.1.1` through the host. If your Docker setup cannot route to the LAN,
+  use `network_mode: host` (Linux only) and remove the `ports` mapping.
+- `GET /api/ping` backs the healthcheck. It never contacts the router, so a
+  router outage does not mark the container unhealthy.
+- A container restart clears the in-memory wrong-password cooldown. Do not
+  restart the container repeatedly with an incorrect password: the router
+  locks the admin account after repeated failures.
+
 ## Scripts
 
 | Command         | Purpose                                          |
@@ -127,6 +184,8 @@ the router's lockout budget.
 
 - The dashboard binds to `127.0.0.1` by default. It has no login of its own, so do
   not bind it to `0.0.0.0` on an untrusted network.
+- In Docker, the entrypoint starts as root only to copy the compose secret to
+  `/app/.env`, then drops to the `bun` user with `setpriv` and `no-new-privs`.
 - Router credentials never reach the browser. The client bundle only receives
   normalized dashboard data.
 - The router uses a self-signed certificate. The client sets

@@ -1,0 +1,35 @@
+name: router-dashboard
+
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: router-dashboard:local
+    container_name: router-dashboard
+    restart: unless-stopped
+    init: true
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      HOST: '0.0.0.0'
+      PORT: '3000'
+      NODE_ENV: production
+      ROUTER_MOCK: '${ROUTER_MOCK:-0}'
+    secrets:
+      - source: router_env
+        target: router_env
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/ping').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+secrets:
+  router_env:
+    file: ./.env

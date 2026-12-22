@@ -8,9 +8,13 @@
   import Sidebar from '../lib/components/Sidebar.svelte';
   import Toasts from '../lib/components/Toasts.svelte';
   import Topbar from '../lib/components/Topbar.svelte';
+  import { sectionTitleForPath } from '../lib/navigation';
+  import { liveStore } from '../lib/live.svelte';
   import type { LayoutProps } from './$types';
 
   let { children, data }: LayoutProps = $props();
+
+  $effect(() => liveStore.subscribe());
 
   onNavigate((navigation) => {
     if (
@@ -28,14 +32,7 @@
     });
   });
 
-  const section = $derived.by(() => {
-    const path = page.url.pathname;
-    if (path === '/') return 'Overview';
-    if (path.startsWith('/network')) return 'Network';
-    if (path.startsWith('/sms')) return 'Messages';
-    if (path.startsWith('/settings')) return 'Settings';
-    return 'Dashboard';
-  });
+  const section = $derived(sectionTitleForPath(page.url.pathname));
 </script>
 
 <svelte:head>
@@ -44,15 +41,15 @@
 </svelte:head>
 
 <div
-  class="app-shell"
+  class="relative isolate grid min-h-dvh grid-cols-[272px_minmax(0,1fr)] max-[980px]:grid-cols-1 max-[980px]:pb-[88px]"
   data-mode={data.app.mode}
   style:--wallpaper-color={data.background?.color ?? '#000000'}
 >
   <Background image={data.background} />
   <Sidebar mode={data.app.mode} routerHost={data.app.routerHost} />
-  <div class="app-main">
+  <div class="relative z-[1] flex min-w-0 flex-col">
     <Topbar {section} mode={data.app.mode} />
-    <main id="main" class="app-content">
+    <main id="main" class="mx-auto w-full max-w-[1480px] flex-1 p-[clamp(1rem,2.4vw,2.25rem)]">
       {@render children()}
     </main>
   </div>

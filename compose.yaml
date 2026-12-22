@@ -5,21 +5,28 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        TRUSTED_ORIGINS: '${TRUSTED_ORIGINS:-}'
     image: router-dashboard:local
     container_name: router-dashboard
     restart: unless-stopped
     init: true
     ports:
       - '127.0.0.1:3000:3000'
-      # Tailnet address, so devices on the tailnet can reach it over plain
-      # HTTP. Must match `tailscale ip -4`; docker.service already starts
-      # after tailscaled, so the address exists when the container starts.
-      - '100.64.0.1:3000:3000'
+      # Optional tailnet binding: add a local compose.override.yaml with your
+      # `tailscale ip -4` address, e.g. '<tailnet-ip>:3000:3000'.
     environment:
       HOST: '0.0.0.0'
       PORT: '3000'
       NODE_ENV: production
       ROUTER_MOCK: '${ROUTER_MOCK:-0}'
+      DASHBOARD_DATA_DIR: '/app/data'
+    volumes:
+      - dashboard-data:/app/data
+    # Default Docker capabilities already include NET_RAW; declaring it makes the
+    # ping/traceroute requirement explicit if the default cap set changes.
+    cap_add:
+      - NET_RAW
     secrets:
       - source: router_env
         target: router_env
@@ -33,6 +40,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  dashboard-data:
 
 secrets:
   router_env:

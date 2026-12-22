@@ -37,6 +37,9 @@ bun-debug.log*
 !.vscode/extensions.json
 !.vscode/settings.json
 
+# persistent dashboard telemetry
+data/
+
 # test / coverage
 coverage/
 .vitest/
@@ -44,3 +47,6 @@ coverage/
 
 # vite-plus
 .vite-hooks/_
+
+# local deployment overrides
+compose.override.yaml

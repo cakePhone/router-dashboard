@@ -10,7 +10,10 @@ coverage
 .env.*
 *.log
 docs
-scripts
+dist
 README.md
 .vscode
 .zed
+
+# local deployment overrides
+compose.override.yaml

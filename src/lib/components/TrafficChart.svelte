@@ -1,0 +1,433 @@
+<script module lang="ts">
+  export interface TrafficChartPoint {
+    t?: number;
+    label?: string;
+    value?: number | null;
+    rx?: number | null;
+    tx?: number | null;
+  }
+</script>
+
+<script lang="ts">
+  let {
+    points,
+    values,
+    mode = 'line',
+    title = 'Traffic chart',
+    ariaLabel,
+    emptyMessage = 'No data available yet.',
+    height = 220,
+    rxLabel = 'Download',
+    txLabel = 'Upload',
+    formatValue,
+    formatLabel,
+    showLegend = true,
+  }: {
+    points?: TrafficChartPoint[];
+    values?: Array<number | null>;
+    mode?: 'line' | 'bar';
+    title?: string;
+    ariaLabel?: string;
+    emptyMessage?: string;
+    height?: number;
+    rxLabel?: string;
+    txLabel?: string;
+    formatValue?: (value: number) => string;
+    formatLabel?: (point: TrafficChartPoint, index: number) => string;
+    showLegend?: boolean;
+  } = $props();
+
+  type SeriesKey = 'rx' | 'tx' | 'value';
+
+  interface ChartSeries {
+    key: SeriesKey;
+    label: string;
+    color: string;
+  }
+
+  interface LineGeometry extends ChartSeries {
+    path: string;
+    area: string;
+    last: { x: number; y: number; value: number } | null;
+  }
+
+  interface BarGeometry {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    value: number;
+    title: string;
+  }
+
+  interface AxisTick {
+    x: number;
+    y: number;
+    label: string;
+    anchor: 'start' | 'middle' | 'end';
+  }
+
+  const WIDTH = 720;
+  const PAD = { top: 16, right: 18, bottom: 30, left: 58 };
+  const Y_FRACTIONS = [0, 0.25, 0.5, 0.75, 1];
+
+  const compactFormatter = new Intl.NumberFormat('en', {
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  });
+  const timeFormatter = new Intl.DateTimeFormat('en', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  const dayFormatter = new Intl.DateTimeFormat('en', {
+    month: 'short',
+    day: 'numeric',
+  });
+
+  const rawPoints: TrafficChartPoint[] = $derived.by(() => {
+    if (points && points.length > 0) return points;
+    if (values && values.length > 0) return values.map((value) => ({ value }));
+    return [];
+  });
+
+  const hasValue = $derived(rawPoints.some((point) => point.value !== undefined));
+  const isDual = $derived(
+    !hasValue &&
+      rawPoints.some((point) => point.rx !== undefined || point.tx !== undefined),
+  );
+
+  const series: ChartSeries[] = $derived.by(() => {
+    if (mode === 'bar' || !isDual) {
+      return [{ key: 'value', label: title, color: 'var(--accent)' }];
+    }
+    return [
+      { key: 'rx', label: rxLabel, color: 'var(--accent)' },
+      { key: 'tx', label: txLabel, color: 'var(--accent-2)' },
+    ];
+  });
+
+  function valueOf(point: TrafficChartPoint, key: SeriesKey): number | null {
+    const raw = key === 'value' ? point.value : point[key];
+    if (raw === undefined || raw === null || !Number.isFinite(raw) || raw < 0) {
+      return null;
+    }
+    return raw;
+  }
+
+  function selectTickIndices(count: number, maxTicks = 5): number[] {
+    if (count <= 0) return [];
+    if (count <= maxTicks) {
+      return Array.from({ length: count }, (_, index) => index);
+    }
+    const indices = new Set<number>();
+    for (let i = 0; i < maxTicks; i += 1) {
+      indices.add(Math.round((i * (count - 1)) / (maxTicks - 1)));
+    }
+    return Array.from(indices).sort((a, b) => a - b);
+  }
+
+  function xLabel(
+    point: TrafficChartPoint,
+    index: number,
+    minT: number,
+    maxT: number,
+  ): string {
+    if (formatLabel) return formatLabel(point, index);
+    if (point.label) return point.label;
+    if (typeof point.t === 'number' && Number.isFinite(point.t)) {
+      const date = new Date(point.t);
+      if (Number.isNaN(date.getTime())) return String(index + 1);
+      return maxT - minT > 36 * 3600_000
+        ? dayFormatter.format(date)
+        : timeFormatter.format(date);
+    }
+    return String(index + 1);
+  }
+
+  const allValues: number[] = $derived.by(() => {
+    const collected: number[] = [];
+    for (const point of rawPoints) {
+      for (const item of series) {
+        const value = valueOf(point, item.key);
+        if (value !== null) collected.push(value);
+      }
+    }
+    return collected;
+  });
+
+  const hasData = $derived(allValues.length > 0);
+
+  const yMax = $derived.by(() => {
+    let max = 0;
+    for (const value of allValues) {
+      if (value > max) max = value;
+    }
+    return max > 0 ? max * 1.1 : 1;
+  });
+
+  const chart = $derived.by(() => {
+    const chartHeight = Math.max(140, height);
+    const innerW = WIDTH - PAD.left - PAD.right;
+    const innerH = Math.max(40, chartHeight - PAD.top - PAD.bottom);
+    const baseY = PAD.top + innerH;
+    const count = rawPoints.length;
+
+    let hasTime = false;
+    let minT = Infinity;
+    let maxT = -Infinity;
+    for (const point of rawPoints) {
+      if (typeof point.t === 'number' && Number.isFinite(point.t)) {
+        hasTime = true;
+        if (point.t < minT) minT = point.t;
+        if (point.t > maxT) maxT = point.t;
+      }
+    }
+    if (!hasTime) {
+      minT = 0;
+      maxT = 0;
+    }
+
+    const lineXs = rawPoints.map((point, index) => {
+      if (hasTime && typeof point.t === 'number' && Number.isFinite(point.t)) {
+        if (maxT > minT) {
+          return PAD.left + ((point.t - minT) / (maxT - minT)) * innerW;
+        }
+        return PAD.left + innerW / 2;
+      }
+      if (count <= 1) return PAD.left + innerW / 2;
+      return PAD.left + (index / (count - 1)) * innerW;
+    });
+
+    const slot = innerW / Math.max(1, count);
+    const barWidth = mode === 'bar' ? Math.max(1, Math.min(slot * 0.72, 34)) : 0;
+    const barCenters = rawPoints.map((_, index) => PAD.left + (index + 0.5) * slot);
+    const centers = mode === 'bar' ? barCenters : lineXs;
+
+    const yTicks = Y_FRACTIONS.map((fraction) => {
+      const value = yMax * fraction;
+      return {
+        y: PAD.top + innerH * (1 - fraction),
+        value,
+        label: formatValue ? formatValue(value) : compactFormatter.format(value),
+      };
+    });
+
+    const bars: BarGeometry[] =
+      mode === 'bar'
+        ? rawPoints.map((point, index) => {
+            const value = valueOf(point, 'value') ?? 0;
+            const barHeight = Math.max(0, (value / yMax) * innerH);
+            return {
+              x: PAD.left + index * slot + (slot - barWidth) / 2,
+              y: baseY - barHeight,
+              width: barWidth,
+              height: barHeight,
+              value,
+              title: `${xLabel(point, index, minT, maxT)}: ${
+                formatValue ? formatValue(value) : compactFormatter.format(value)
+              }`,
+            };
+          })
+        : [];
+
+    const lines: LineGeometry[] =
+      mode === 'line'
+        ? series.map((item) => {
+            const coords: Array<{ x: number; y: number; value: number } | null> =
+              rawPoints.map((point, index) => {
+                const value = valueOf(point, item.key);
+                if (value === null) return null;
+                return {
+                  x: lineXs[index],
+                  y: baseY - (value / yMax) * innerH,
+                  value,
+                };
+              });
+
+            let path = '';
+            let penDown = false;
+            for (const coord of coords) {
+              if (coord === null) {
+                penDown = false;
+                continue;
+              }
+              path += `${penDown ? 'L' : 'M'}${coord.x.toFixed(2)},${coord.y.toFixed(2)} `;
+              penDown = true;
+            }
+            path = path.trim();
+
+            const validCoords = coords.filter(
+              (coord): coord is { x: number; y: number; value: number } => coord !== null,
+            );
+            const last = validCoords.length > 0 ? validCoords[validCoords.length - 1] : null;
+
+            let area = '';
+            if (coords.length > 1 && validCoords.length === coords.length) {
+              const first = validCoords[0];
+              const lastPoint = validCoords[validCoords.length - 1];
+              const segments = validCoords
+                .map((coord) => `L${coord.x.toFixed(2)},${coord.y.toFixed(2)}`)
+                .join(' ');
+              area = `M${first.x.toFixed(2)},${baseY.toFixed(2)} ${segments} L${lastPoint.x.toFixed(2)},${baseY.toFixed(2)} Z`;
+            }
+
+            return { ...item, path, area, last };
+          })
+        : [];
+
+    const xTicks: AxisTick[] = selectTickIndices(count, 5).map((index) => {
+      const point = rawPoints[index];
+      const center = centers[index];
+      const isSingle = count <= 1;
+      const anchor: AxisTick['anchor'] = isSingle
+        ? 'middle'
+        : index === 0
+          ? 'start'
+          : index === count - 1
+            ? 'end'
+            : 'middle';
+      const x =
+        mode === 'bar'
+          ? center
+          : anchor === 'start'
+            ? PAD.left
+            : anchor === 'end'
+              ? WIDTH - PAD.right
+              : center;
+
+      return {
+        x,
+        y: chartHeight - 9,
+        label: xLabel(point, index, minT, maxT),
+        anchor,
+      };
+    });
+
+    return {
+      height: chartHeight,
+      baseY,
+      yTicks,
+      bars,
+      lines,
+      xTicks,
+    };
+  });
+
+  const resolvedLabel = $derived(ariaLabel ?? title);
+</script>
+
+{#if !hasData}
+  <div
+    class="grid place-items-center rounded-md border border-dashed border-border px-4 py-8 text-center text-[0.82rem] leading-normal text-dim"
+    role="status"
+    style="min-height: {Math.max(120, height - 40)}px"
+  >
+    {emptyMessage}
+  </div>
+{:else}
+  <div class="grid min-w-0 gap-[0.55rem]">
+    {#if showLegend && isDual}
+      <div
+        class="flex flex-wrap justify-end gap-x-[0.85rem] gap-y-[0.35rem] font-mono text-[0.68rem] uppercase tracking-[0.05em] text-dim"
+      >
+        {#each series as item (item.key)}
+          <span class="inline-flex items-center gap-[0.35rem]">
+            <span class="size-2 rounded-[2px]" style="background: {item.color}"></span>
+            {item.label}
+          </span>
+        {/each}
+      </div>
+    {/if}
+
+    <svg
+      class="h-auto w-full overflow-visible"
+      viewBox="0 0 {WIDTH} {chart.height}"
+      preserveAspectRatio="xMidYMid meet"
+      role="img"
+      aria-label={resolvedLabel}
+    >
+      <title>{title}</title>
+
+      {#each chart.yTicks as tick}
+        <line
+          class="stroke-border [stroke-dasharray:2_4] [stroke-width:1]"
+          x1={PAD.left}
+          x2={WIDTH - PAD.right}
+          y1={tick.y}
+          y2={tick.y}
+        />
+        <text
+          class="fill-dim font-mono text-[10px] tabular-nums"
+          x={PAD.left - 10}
+          y={tick.y + 3.5}
+          text-anchor="end"
+        >
+          {tick.label}
+        </text>
+      {/each}
+
+      <line
+        class="stroke-border-strong [stroke-width:1]"
+        x1={PAD.left}
+        x2={WIDTH - PAD.right}
+        y1={chart.baseY}
+        y2={chart.baseY}
+      />
+
+      {#if mode === 'bar'}
+        {#each chart.bars as bar, index (index)}
+          {#if bar.height > 0}
+            <rect
+              class="fill-brand opacity-[0.82] transition-opacity duration-150 hover:opacity-100"
+              x={bar.x}
+              y={bar.y}
+              width={bar.width}
+              height={bar.height}
+              rx={Math.min(3, bar.width / 3)}
+            >
+              <title>{bar.title}</title>
+            </rect>
+          {/if}
+        {/each}
+      {:else}
+        {#each chart.lines as line (line.key)}
+          {#if line.area}
+            <path d={line.area} fill={line.color} opacity="0.1" />
+          {/if}
+          {#if line.path}
+            <path
+              d={line.path}
+              fill="none"
+              stroke={line.color}
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              vector-effect="non-scaling-stroke"
+            />
+          {/if}
+          {#if line.last}
+            <circle
+              cx={line.last.x}
+              cy={line.last.y}
+              r="3"
+              fill={line.color}
+              stroke="var(--bg)"
+              stroke-width="1"
+            />
+          {/if}
+        {/each}
+      {/if}
+
+      {#each chart.xTicks as tick, index (index)}
+        <text
+          class="fill-dim font-mono text-[10px] tabular-nums"
+          x={tick.x}
+          y={tick.y}
+          text-anchor={tick.anchor}
+        >
+          {tick.label}
+        </text>
+      {/each}
+    </svg>
+  </div>
+{/if}

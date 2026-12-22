@@ -17,6 +17,9 @@ export interface RouterConfig {
 	mode: RouterMode;
 	bindHost: string;
 	port: number;
+	dataDir: string;
+	telemetryIntervalMs: number;
+	telemetryFlushMs: number;
 }
 
 function stripOuterQuotes(value: string): string {
@@ -93,6 +96,7 @@ export function getRouterConfig(): RouterConfig {
 	const password = readSecret('ROUTER_PASSWORD') ?? '';
 	const mock = isTruthy(readEnv('ROUTER_MOCK'));
 	const mode: RouterMode = mock ? 'mock' : password ? 'live' : 'unconfigured';
+	const dataDir = readEnv('DASHBOARD_DATA_DIR') ?? join(process.cwd(), 'data');
 
 	return {
 		host,
@@ -106,6 +110,9 @@ export function getRouterConfig(): RouterConfig {
 		mode,
 		bindHost: readEnv('BIND_HOST') ?? '127.0.0.1',
 		port: numberEnv('PORT', 3000, 1, 65_535),
+		dataDir,
+		telemetryIntervalMs: numberEnv('TELEMETRY_INTERVAL_MS', 60_000, 15_000, 3_600_000),
+		telemetryFlushMs: numberEnv('TELEMETRY_DB_FLUSH_MS', 60_000, 0, 3_600_000),
 	};
 }
 

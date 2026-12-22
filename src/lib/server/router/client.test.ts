@@ -16,6 +16,9 @@ const mockConfig: RouterConfig = {
 	mode: 'mock',
 	bindHost: '127.0.0.1',
 	port: 3000,
+	dataDir: '/tmp/router-dashboard-test-data',
+	telemetryIntervalMs: 60_000,
+	telemetryFlushMs: 60_000,
 };
 
 const liveConfig: RouterConfig = {
@@ -80,6 +83,132 @@ describe('RouterClient in mock mode', () => {
 		const snapshot = await client.getSnapshot();
 
 		expect(snapshot.system.uptimeSeconds).toBeLessThan(5);
+	});
+
+	it('exposes mock serving cell, IPv6 and static reservations', async () => {
+		const client = new RouterClient(mockConfig);
+		const snapshot = await client.getSnapshot();
+
+		expect(snapshot.ipv6?.enabled).toBe(true);
+		expect(snapshot.servingCell?.band).toBe(3);
+		expect(snapshot.servingCell?.pci).toBe(142);
+		expect((await client.getDhcpReservations()).length).toBeGreaterThan(0);
+	});
+
+	it('applies mock Wi-Fi, DHCP and reservation edits', async () => {
+		const client = new RouterClient(mockConfig);
+
+		await client.setWifiConfiguration({
+			kind: 'host',
+			enabled: true,
+			ssid: 'Casa-Teste',
+			password: 'password123',
+			hideSsid: true,
+			autoChannel: false,
+			channel: 11,
+		});
+		const wifi = await client.getWifiConfiguration();
+		expect(wifi.host).toMatchObject({
+			ssid: 'Casa-Teste',
+			enabled: true,
+			hideSsid: true,
+			channel: 11,
+		});
+		expect(wifi.guest).not.toBeNull();
+
+		await client.setDhcpConfiguration({
+			enabled: true,
+			minAddress: '192.168.1.120',
+			maxAddress: '192.168.1.180',
+			leaseMinutes: 60,
+			gateway: '192.168.1.1',
+			dnsServers: ['1.1.1.1'],
+			domainName: 'lan',
+		});
+		expect(await client.getDhcpConfiguration()).toMatchObject({
+			minAddress: '192.168.1.120',
+			maxAddress: '192.168.1.180',
+			leaseMinutes: 60,
+			dnsServers: ['1.1.1.1'],
+			domainName: 'lan',
+		});
+
+		await client.addDhcpReservation({
+			mac: 'AA:BB:CC:DD:EE:FF',
+			ip: '192.168.1.50',
+			enabled: true,
+		});
+		expect(
+			(await client.getDhcpReservations()).some((item) => item.mac === 'AA:BB:CC:DD:EE:FF'),
+		).toBe(true);
+		await expect(
+			client.addDhcpReservation({
+				mac: 'AA:BB:CC:DD:EE:FF',
+				ip: '192.168.1.51',
+				enabled: true,
+			}),
+		).rejects.toBeInstanceOf(RouterError);
+		await expect(
+			client.addDhcpReservation({
+				mac: 'AA:BB:CC:DD:EE:99',
+				ip: '192.168.1.110',
+				enabled: true,
+			}),
+		).rejects.toBeInstanceOf(RouterError);
+
+		await client.updateDhcpReservation('AA:BB:CC:DD:EE:FF', {
+			mac: 'AA:BB:CC:DD:EE:02',
+			ip: '192.168.1.60',
+			enabled: false,
+		});
+		const reservations = await client.getDhcpReservations();
+		expect(reservations.some((item) => item.mac === 'AA:BB:CC:DD:EE:FF')).toBe(false);
+		let added = reservations.find((item) => item.mac === 'AA:BB:CC:DD:EE:02');
+		expect(added).toMatchObject({ ip: '192.168.1.60', enabled: false });
+
+		await client.setDhcpReservationEnabled('AA:BB:CC:DD:EE:02', true);
+		added = (await client.getDhcpReservations()).find((item) => item.mac === 'AA:BB:CC:DD:EE:02');
+		expect(added?.enabled).toBe(true);
+
+		await client.deleteDhcpReservation('AA:BB:CC:DD:EE:02');
+		expect(
+			(await client.getDhcpReservations()).some((item) => item.mac === 'AA:BB:CC:DD:EE:02'),
+		).toBe(false);
+	});
+
+	it('applies mock LTE and firewall settings and keeps cloud disabled', async () => {
+		const client = new RouterClient(mockConfig);
+
+		await client.setLteSettings({ mobileData: false, roaming: true });
+		expect(await client.getLteSettings()).toEqual({
+			mobileData: false,
+			roaming: true,
+			natEnabled: true,
+		});
+
+		await client.setFirewallSettings({
+			dmzEnabled: true,
+			dmzIp: '192.168.1.50',
+			upnpEnabled: true,
+		});
+		expect(await client.getFirewallSettings()).toEqual({
+			dmzEnabled: true,
+			dmzIp: '192.168.1.50',
+			upnpEnabled: true,
+		});
+
+		expect(await client.getCloudStatus()).toMatchObject({ available: false });
+		expect(await client.getCloudBootstrap()).toBeNull();
+		await expect(client.verifyCloudBind('user@example.com', 'token')).rejects.toBeInstanceOf(
+			RouterError,
+		);
+		await expect(client.bindCloudAccount('user@example.com', 'token')).rejects.toBeInstanceOf(
+			RouterError,
+		);
+		await expect(client.activateCloudLogin('user@example.com', 'token')).rejects.toBeInstanceOf(
+			RouterError,
+		);
+		await expect(client.unbindCloudAccount()).rejects.toBeInstanceOf(RouterError);
 	});
 });
 

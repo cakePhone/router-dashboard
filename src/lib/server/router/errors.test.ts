@@ -19,7 +19,7 @@ describe('toApiError', () => {
 		const api = toApiError(new RouterConfigError());
 
 		expect(api.code).toBe('config');
-		expect(api.hint).toContain('ROUTER_MOCK');
+		expect(api.hint).toContain('router connection settings');
 	});
 
 	it('maps a DOM timeout to the timeout code', () => {

@@ -30,13 +30,19 @@ export function buildActBody(acts: Act[]): string {
 		const attrs = act.attrs ?? [];
 		const stack = act.stack ?? DEFAULT_STACK;
 		const pstack = act.pstack ?? DEFAULT_STACK;
-		return `[${act.oid}#${stack}#${pstack}]${index},${attrs.length}\r\n${attrs.join('\r\n')}\r\n`;
+		const attrLines = attrs.length > 0 ? `${attrs.join('\r\n')}\r\n` : '';
+		return `[${act.oid}#${stack}#${pstack}]${index},${attrs.length}\r\n${attrLines}`;
 	});
 
 	return `${types.join('&')}\r\n${data.join('')}`;
 }
 
-export function parseActResponse(text: string): ActResponse {
+export interface ParseActOptions {
+	/** Preserve the response header stack as `record.__stack` for row operations. */
+	stacks?: boolean;
+}
+
+export function parseActResponse(text: string, options: ParseActOptions = {}): ActResponse {
 	const result: ActResponse = {};
 	let current: ActRecord = {};
 
@@ -44,11 +50,11 @@ export function parseActResponse(text: string): ActResponse {
 		const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
 
 		if (line.startsWith('[')) {
-			const match = line.match(/^\[(?:\d+,){5}\d+\](\d+)/);
+			const match = line.match(/^\[((?:\d+,){5}\d+)\](\d+)/);
 			if (!match) continue;
 
-			current = {};
-			const index = match[1];
+			current = options.stacks ? { __stack: match[1] } : {};
+			const index = match[2];
 			const existing = result[index];
 
 			if (Array.isArray(existing)) {
@@ -96,6 +102,18 @@ export function boolAttr(record: ActRecord | undefined, key: string): boolean | 
 	const value = record?.[key];
 	if (value === undefined || value === '') return undefined;
 	return value === '1' || value.toLowerCase() === 'true';
+}
+
+/**
+ * TP-Link act batches finish with an `[error]<code>` line. Code 0 means success;
+ * any non-zero code must be surfaced instead of silently discarding the slot.
+ */
+export function actErrorCode(text: string): number | undefined {
+	let code: number | undefined;
+	for (const match of text.matchAll(/\[error\](\d+)/g)) {
+		code = Number(match[1]);
+	}
+	return code !== undefined && code !== 0 ? code : undefined;
 }
 
 export function escapeActAttr(value: string): string {

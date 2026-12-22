@@ -93,7 +93,7 @@ export function toApiError(error: unknown): ApiError {
 				return {
 					code: 'config',
 					message: 'The router is not configured.',
-					hint: 'Set ROUTER_PASSWORD in .env, or set ROUTER_MOCK=1 for demo data.',
+					hint: 'Check the router connection settings.',
 				};
 			case 'auth': {
 				const attempts =
@@ -119,8 +119,8 @@ export function toApiError(error: unknown): ApiError {
 					ret: error.ret,
 					hint:
 						error.ret === 71233
-							? `Check ROUTER_PASSWORD in .env. The router locks the account after repeated failures${attemptNote}.${lockNote}`
-							: (error.hint ?? 'Run bun run probe to inspect the login response.'),
+							? `Check the router password. The router locks the account after repeated failures${attemptNote}.${lockNote}`
+							: (error.hint ?? 'Check the router password and try again.'),
 				};
 			}
 			case 'busy':
@@ -133,19 +133,20 @@ export function toApiError(error: unknown): ApiError {
 				return {
 					code: 'timeout',
 					message: 'The router did not respond in time.',
-					hint: 'Check that the router is reachable and increase ROUTER_TIMEOUT_MS if needed.',
+					hint: 'Check that the router is reachable and try again.',
 				};
 			case 'protocol':
 				return {
 					code: 'protocol',
-					message: 'The router returned an unexpected response.',
-					hint: error.hint ?? 'Run bun run probe for a protocol-level diagnosis.',
+					message: error.message || 'The router returned an unexpected response.',
+					ret: error.ret,
+					hint: error.hint ?? 'Try again; restart the router if the problem continues.',
 				};
 			case 'network':
 				return {
 					code: 'network',
 					message: 'Could not reach the router.',
-					hint: 'Check ROUTER_HOST and that this machine can reach the router.',
+					hint: 'Check that the router is powered on and reachable.',
 				};
 			case 'unsupported':
 				return {
@@ -166,7 +167,7 @@ export function toApiError(error: unknown): ApiError {
 		return {
 			code: 'timeout',
 			message: 'The router did not respond in time.',
-			hint: 'Check that the router is reachable and increase ROUTER_TIMEOUT_MS if needed.',
+			hint: 'Check that the router is reachable and try again.',
 		};
 	}
 
@@ -174,13 +175,13 @@ export function toApiError(error: unknown): ApiError {
 		return {
 			code: 'network',
 			message: 'Could not reach the router.',
-			hint: 'Check ROUTER_HOST and that this machine can reach the router.',
+			hint: 'Check that the router is powered on and reachable.',
 		};
 	}
 
 	return {
 		code: 'unknown',
 		message: 'Unexpected router error.',
-		hint: 'Check the server logs for details.',
+		hint: 'Try again.',
 	};
 }

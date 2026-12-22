@@ -1,41 +1,84 @@
 <script lang="ts">
-  import { enhance } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
   import Globe from 'lucide-svelte/icons/globe';
   import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import RouterIcon from 'lucide-svelte/icons/router';
-  import Search from 'lucide-svelte/icons/search';
   import Users from 'lucide-svelte/icons/users';
-  import Wifi from 'lucide-svelte/icons/wifi';
-  import WifiOff from 'lucide-svelte/icons/wifi-off';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import Button from '../../lib/components/Button.svelte';
-  import DeviceList from '../../lib/components/DeviceList.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
   import GlassPanel from '../../lib/components/GlassPanel.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
+  import PageLoading from '../../lib/components/PageLoading.svelte';
   import RelativeTime from '../../lib/components/RelativeTime.svelte';
-  import Toggle from '../../lib/components/Toggle.svelte';
+  import DhcpReservationsPanel from '../../lib/components/settings/DhcpReservationsPanel.svelte';
+  import DetailList from '../../lib/components/ui/DetailList.svelte';
+  import DetailRow from '../../lib/components/ui/DetailRow.svelte';
+  import EmptyState from '../../lib/components/ui/EmptyState.svelte';
+  import Note from '../../lib/components/ui/Note.svelte';
+  import PanelHeader from '../../lib/components/ui/PanelHeader.svelte';
+  import DdnsPanel from '../../lib/components/network/DdnsPanel.svelte';
+  import LanIpPanel from '../../lib/components/network/LanIpPanel.svelte';
   import { formatDuration } from '../../lib/format';
-  import { pushToast } from '../../lib/toasts.svelte';
+  import { liveStore } from '../../lib/live.svelte';
+  import { PromiseResource } from '../../lib/promise-resource.svelte';
   import type { ApiError } from '../../lib/types';
   import type { PageProps } from './$types';
+  import { createRefresher } from '../../lib/refresh.svelte';
+  import { useActionToast } from '../../lib/action-feedback.svelte';
 
   let { data, form }: PageProps = $props();
 
   type ActionData = { success?: string; error?: ApiError; action?: string };
-  type Filter = 'all' | 'wired' | 'wifi' | 'guest';
+  const refresher = createRefresher();
+  const refreshing = $derived(refresher.refreshing);
 
-  let query = $state('');
-  let filter = $state<Filter>('all');
-  let refreshing = $state(false);
+  useActionToast(() => form as ActionData | null);
 
-  const snapshot = $derived(data.snapshot);
-  const wan = $derived(data.ipv4?.wan ?? snapshot?.wan ?? null);
-  const lan = $derived(data.ipv4?.lan ?? snapshot?.lan ?? null);
+  const contentResource = new PromiseResource<Awaited<PageProps['data']['content']>>();
+  $effect(() => contentResource.track(data.content));
+  const content = $derived(contentResource.value);
+  const dataError = $derived.by((): ApiError | null => {
+    if (content?.error) return content.error;
+    if (contentResource.error) {
+      return {
+        code: 'network',
+        message:
+          contentResource.error instanceof Error
+            ? contentResource.error.message
+            : 'Network details unavailable.',
+      };
+    }
+    return null;
+  });
+
+  const snapshot = $derived(liveStore.snapshot ?? content?.snapshot ?? null);
+  const ipv4 = $derived(content?.ipv4 ?? null);
+  const ipv6 = $derived(content?.ipv6 ?? snapshot?.ipv6 ?? null);
+  const leases = $derived(content?.leases ?? []);
+  const reservations = $derived(content?.reservations ?? []);
+  const warnings = $derived(content?.warnings ?? []);
+  const wan = $derived(ipv4?.wan ?? snapshot?.wan ?? null);
+  const lan = $derived(ipv4?.lan ?? snapshot?.lan ?? null);
   const devices = $derived(snapshot?.devices ?? []);
-  const wifiBands = $derived(snapshot?.wifi ?? []);
+  const cell = $derived(snapshot?.servingCell ?? null);
+
+  const conflicts = $derived.by(() => {
+    const byIp = new Map<string, { macs: Set<string>; sources: Set<string> }>();
+    const note = (ip: string, mac: string, source: string) => {
+      if (!ip || ip === '0.0.0.0') return;
+      const entry = byIp.get(ip) ?? { macs: new Set<string>(), sources: new Set<string>() };
+      if (mac) entry.macs.add(mac);
+      entry.sources.add(source);
+      byIp.set(ip, entry);
+    };
+    for (const device of devices) note(device.ip, device.mac, 'client');
+    for (const lease of leases) note(lease.ip, lease.mac, 'lease');
+    for (const reservation of reservations) note(reservation.ip, reservation.mac, 'reservation');
+    return [...byIp.entries()]
+      .filter(([, entry]) => entry.macs.size > 1)
+      .map(([ip, entry]) => ({ ip, macs: [...entry.macs], sources: [...entry.sources] }));
+  });
 
   const wired = $derived(devices.filter((device) => device.connection === 'wired').length);
   const wifi = $derived(
@@ -49,50 +92,7 @@
     ).length,
   );
 
-  const filters: Array<{ id: Filter; label: string }> = [
-    { id: 'all', label: 'All' },
-    { id: 'wired', label: 'Wired' },
-    { id: 'wifi', label: 'Wi-Fi' },
-    { id: 'guest', label: 'Guest' },
-  ];
-
-  const filteredDevices = $derived.by(() => {
-    const q = query.trim().toLowerCase();
-
-    return devices.filter((device) => {
-      const matchesFilter =
-        filter === 'all' ||
-        (filter === 'wired' && device.connection === 'wired') ||
-        (filter === 'wifi' &&
-          (device.connection === 'host-2g' || device.connection === 'host-5g')) ||
-        (filter === 'guest' &&
-          (device.connection === 'guest-2g' || device.connection === 'guest-5g'));
-
-      const matchesQuery =
-        !q || `${device.hostname} ${device.ip} ${device.mac}`.toLowerCase().includes(q);
-
-      return matchesFilter && matchesQuery;
-    });
-  });
-
-  let handledForm: ActionData | null = null;
-
-  $effect(() => {
-    const action = form as ActionData | null;
-    if (!action || action === handledForm) return;
-    handledForm = action;
-    if (action.success) pushToast('success', action.success);
-    if (action.error) pushToast('error', action.error.message, action.error.hint);
-  });
-
-  async function refresh() {
-    refreshing = true;
-    try {
-      await invalidateAll();
-    } finally {
-      refreshing = false;
-    }
-  }
+  const refresh = refresher.refresh;
 </script>
 
 <svelte:head>
@@ -102,18 +102,14 @@
 <PageHeader
   eyebrow="Network"
   title="Network"
-  description="WAN, LAN, wireless and client details from the router's local API."
+  description="WAN, LAN, IPv6, DHCP leases, IP conflicts and static reservations."
 >
   {#snippet meta()}
-    <Badge
-      tone={snapshot?.mode === 'mock' ? 'violet' : snapshot ? 'success' : 'neutral'}
-      dot
-    >
-      {snapshot?.mode === 'mock' ? 'Demo data' : snapshot ? 'Live' : 'Offline'}
-    </Badge>
-    <span class="dim">Updated <RelativeTime iso={snapshot?.fetchedAt} /></span>
+    {#if snapshot?.mode === 'mock'}
+      <Badge tone="violet" dot>Demo data</Badge>
+    {/if}
+    <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={snapshot?.fetchedAt} /></span>
   {/snippet}
-
   {#snippet actions()}
     <Button variant="ghost" onclick={refresh} loading={refreshing}>
       {#if !refreshing}<RefreshCw size={16} />{/if}
@@ -122,235 +118,152 @@
   {/snippet}
 </PageHeader>
 
-{#if data.error && !snapshot}
-  <ErrorState error={data.error} onRetry={refresh} />
-{:else if snapshot}
-  {#if data.warnings.length || snapshot.warnings.length}
+{#if dataError && !snapshot}
+  <ErrorState error={dataError} onRetry={refresh} />
+{:else if content && snapshot}
+  {#if warnings.length || snapshot.warnings.length}
+    <Banner tone="warn">{[...warnings, ...snapshot.warnings].join(' ')}</Banner>
+  {/if}
+
+  {#if conflicts.length}
     <Banner tone="warn">
-      {[...data.warnings, ...snapshot.warnings].join(' ')}
+      <strong>IP address conflict detected:</strong>
+      {conflicts
+        .map((item) => `${item.ip} (${item.macs.join(', ')} across ${item.sources.join('/')})`)
+        .join('; ')}
     </Banner>
   {/if}
 
-  <div class="page-stack">
+  <div class="grid gap-4">
     <GlassPanel padding="lg">
-      <div class="topology">
-        <div class="node">
-          <span class="node-icon"><Globe size={22} /></span>
-          <span class="node-label">Internet</span>
-          <strong>{snapshot.lte.networkTypeLabel}</strong>
-          <small>{snapshot.lte.isp || 'Cellular'}</small>
+      <div class="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3 max-md:grid-cols-1">
+        <div class="grid justify-items-center gap-1 text-center">
+          <span class="grid size-10 place-items-center rounded-xl border border-brand/25 bg-brand/10 text-brand"><Globe size={22} /></span>
+          <span class="font-mono text-[0.6rem] uppercase tracking-[0.08em] text-dim">Internet</span>
+          <strong class="text-[0.88rem]">{snapshot.lte.networkTypeLabel}</strong>
+          <small class="text-[0.68rem] text-dim">
+            {snapshot.lte.isp || 'Cellular'}{cell?.band ? ` · B${cell.band}` : ''}
+          </small>
         </div>
-        <div class="connector" aria-hidden="true"></div>
-        <div class="node node-router">
-          <span class="node-icon"><RouterIcon size={22} /></span>
-          <span class="node-label">Router</span>
-          <strong>{snapshot.firmware.model}</strong>
-          <small class="mono">{snapshot.wan.ipv4 ?? '-'}</small>
+        <div class="h-px bg-gradient-to-r from-transparent via-border to-transparent max-md:hidden" aria-hidden="true"></div>
+        <div class="grid justify-items-center gap-1 text-center">
+          <span class="grid size-10 place-items-center rounded-xl border border-border bg-surface-soft text-fg"><RouterIcon size={22} /></span>
+          <span class="font-mono text-[0.6rem] uppercase tracking-[0.08em] text-dim">Router</span>
+          <strong class="text-[0.88rem]">{snapshot.firmware.model}</strong>
+          <small class="font-mono text-[0.68rem] text-dim">{snapshot.wan.ipv4 ?? '-'}</small>
         </div>
-        <div class="connector" aria-hidden="true"></div>
-        <div class="node">
-          <span class="node-icon"><Users size={22} /></span>
-          <span class="node-label">Clients</span>
-          <strong>{snapshot.devices.length}</strong>
-          <small>{wired} wired · {wifi + guest} Wi-Fi</small>
+        <div class="h-px bg-gradient-to-r from-transparent via-border to-transparent max-md:hidden" aria-hidden="true"></div>
+        <div class="grid justify-items-center gap-1 text-center">
+          <span class="grid size-10 place-items-center rounded-xl border border-brand/25 bg-brand/10 text-brand"><Users size={22} /></span>
+          <span class="font-mono text-[0.6rem] uppercase tracking-[0.08em] text-dim">Clients</span>
+          <strong class="text-[0.88rem]">{snapshot.devices.length}</strong>
+          <small class="text-[0.68rem] text-dim">{wired} wired · {wifi + guest} Wi-Fi</small>
         </div>
       </div>
     </GlassPanel>
 
-    <div class="split-grid">
+    <div class="grid gap-4 lg:grid-cols-2">
       <GlassPanel padding="lg">
-        <div class="panel-head">
-          <div>
-            <span class="eyebrow">WAN</span>
-            <h2>Cellular uplink</h2>
-          </div>
-          <Badge tone={wan?.connected ? 'success' : 'danger'} dot>
-            {wan?.connected ? 'Connected' : 'Disconnected'}
-          </Badge>
-        </div>
-
-        <div class="detail-list">
-          <div><span>IPv4</span><strong class="mono">{wan?.ipv4 ?? '-'}</strong></div>
-          <div><span>Gateway</span><strong class="mono">{wan?.gateway ?? '-'}</strong></div>
-          <div><span>Netmask</span><strong class="mono">{wan?.netmask ?? '-'}</strong></div>
-          <div>
-            <span>DNS</span>
-            <strong class="mono">{wan?.dns?.length ? wan.dns.join(', ') : '-'}</strong>
-          </div>
-          <div><span>MAC</span><strong class="mono">{wan?.mac ?? '-'}</strong></div>
-          <div>
-            <span>Type</span>
-            <strong>{wan?.connectionType ?? snapshot.lte.networkTypeLabel}</strong>
-          </div>
-          <div>
-            <span>Uptime</span>
-            <strong>
-              {formatDuration(
-                wan?.uptimeSeconds ?? snapshot.wan.uptimeSeconds ?? snapshot.system.uptimeSeconds,
-              )}
-            </strong>
-          </div>
-        </div>
+        <PanelHeader eyebrow="WAN" title="WAN connection">
+          {#snippet actions()}
+            <Badge tone={wan?.connected ? 'success' : 'danger'} dot>
+              {wan?.connected ? 'Connected' : 'Disconnected'}
+            </Badge>
+          {/snippet}
+        </PanelHeader>
+        <DetailList>
+          <DetailRow label="IPv4" mono value={wan?.ipv4 ?? '-'} />
+          <DetailRow label="Gateway" mono value={wan?.gateway ?? '-'} />
+          <DetailRow label="Netmask" mono value={wan?.netmask ?? '-'} />
+          <DetailRow label="DNS" mono value={wan?.dns?.length ? wan.dns.join(', ') : '-'} />
+          <DetailRow label="MAC" mono value={wan?.mac ?? '-'} />
+          <DetailRow label="Type" value={wan?.connectionType ?? snapshot.lte.networkTypeLabel} />
+          <DetailRow label="Uptime">
+            {formatDuration(
+              wan?.uptimeSeconds ?? snapshot.wan.uptimeSeconds ?? snapshot.system.uptimeSeconds,
+            )}
+          </DetailRow>
+        </DetailList>
+        <Note class="mt-3">
+          Cellular registration, serving cell and signal history are on
+          <a href="/cellular">Cellular</a>.
+        </Note>
       </GlassPanel>
 
       <GlassPanel padding="lg">
-        <div class="panel-head">
-          <div>
-            <span class="eyebrow">LAN</span>
-            <h2>Local network</h2>
-          </div>
-          <Badge tone={lan?.dhcpEnabled ? 'success' : 'neutral'}>
-            {lan?.dhcpEnabled ? 'DHCP on' : 'DHCP off'}
-          </Badge>
-        </div>
-
-        <div class="detail-list">
-          <div>
-            <span>IPv4</span>
-            <strong class="mono">{lan?.ipv4 ?? snapshot.lan.ipv4 ?? '-'}</strong>
-          </div>
-          <div>
-            <span>Netmask</span>
-            <strong class="mono">{lan?.netmask ?? snapshot.lan.netmask ?? '-'}</strong>
-          </div>
-          <div><span>MAC</span><strong class="mono">{lan?.mac ?? snapshot.lan.mac ?? '-'}</strong></div>
-          <div>
-            <span>DHCP</span>
-            <strong>
-              {lan?.dhcpEnabled === true
-                ? 'Enabled'
-                : lan?.dhcpEnabled === false
-                  ? 'Disabled'
-                  : '-'}
-            </strong>
-          </div>
-          <div><span>Clients</span><strong>{snapshot.devices.length}</strong></div>
-          <div><span>Guest clients</span><strong>{guest}</strong></div>
-        </div>
+        <PanelHeader eyebrow="LAN" title="Local network">
+          {#snippet actions()}
+            <Badge tone={lan?.dhcpEnabled ? 'success' : 'neutral'}>
+              {lan?.dhcpEnabled ? 'DHCP on' : 'DHCP off'}
+            </Badge>
+          {/snippet}
+        </PanelHeader>
+        <DetailList>
+          <DetailRow label="IPv4" mono value={lan?.ipv4 ?? snapshot.lan.ipv4 ?? '-'} />
+          <DetailRow label="Netmask" mono value={lan?.netmask ?? snapshot.lan.netmask ?? '-'} />
+          <DetailRow label="MAC" mono value={lan?.mac ?? snapshot.lan.mac ?? '-'} />
+          <DetailRow
+            label="DHCP"
+            value={lan?.dhcpEnabled === true ? 'Enabled' : lan?.dhcpEnabled === false ? 'Disabled' : '-'}
+          />
+          <DetailRow label="Clients" value={snapshot.devices.length} />
+          <DetailRow label="Guest clients" value={guest} />
+        </DetailList>
+        <Note class="mt-3">
+          DHCP pool, lease time, gateway, DNS and domain are configured in
+          <a href="/settings">Settings</a>. Connected device identities are on
+          <a href="/devices">Devices</a>.
+        </Note>
       </GlassPanel>
     </div>
 
     <GlassPanel padding="lg">
-      <div class="panel-head">
-        <div>
-          <span class="eyebrow">Wireless</span>
-          <h2>Wi-Fi networks</h2>
-        </div>
-
-      </div>
-
-      {#if wifiBands.length === 0}
-        <div class="empty">
-          <WifiOff size={28} />
-          <p>No wireless bands reported.</p>
-        </div>
+      <PanelHeader eyebrow="IPv6" title="WAN IPv6">
+        {#snippet actions()}
+          <Badge tone={ipv6?.enabled ? (ipv6.connected ? 'success' : 'warn') : 'neutral'}>
+            {ipv6 ? (ipv6.enabled ? (ipv6.connected ? 'Enabled' : 'Disconnected') : 'Disabled') : 'Unavailable'}
+          </Badge>
+        {/snippet}
+      </PanelHeader>
+      {#if ipv6}
+        <DetailList>
+          <DetailRow label="Address" mono value={ipv6.address ?? '-'} />
+          <DetailRow label="Gateway" mono value={ipv6.gateway ?? '-'} />
+          <DetailRow label="DNS" mono value={ipv6.dns.length ? ipv6.dns.join(', ') : '-'} />
+          <DetailRow label="Site prefix" mono>
+            {ipv6.prefix ? `${ipv6.prefix}/${ipv6.prefixLength ?? '-'}` : '-'}
+          </DetailRow>
+          <DetailRow label="Type" value={ipv6.connectionType ?? snapshot.wan.connectionType ?? '-'} />
+        </DetailList>
       {:else}
-        <div class="wifi-list">
-          {#each wifiBands as band (band.id)}
-            <div class="wifi-row">
-              <span class="wifi-icon" class:off={!band.enabled}>
-                {#if band.enabled}<Wifi size={18} />{:else}<WifiOff size={18} />{/if}
-              </span>
-              <div class="wifi-copy">
-                <strong>{band.ssid ?? (band.guest ? 'Guest network' : 'Host network')}</strong>
-                <span>
-                  {band.band}{band.channel ? ` · channel ${band.channel}` : ''}{band.encryption
-                    ? ` · ${band.encryption}`
-                    : ''}
-                </span>
-              </div>
-              <div class="wifi-meta">
-                <span>{band.clients} clients</span>
-                <Badge tone={band.enabled ? 'success' : 'neutral'}>
-                  {band.enabled ? 'On' : 'Off'}
-                </Badge>
-              </div>
-              <form method="POST" action="?/toggleWifi" use:enhance>
-                <input type="hidden" name="id" value={band.id} />
-                <input type="hidden" name="enabled" value={band.enabled ? '0' : '1'} />
-                <Toggle
-                  checked={band.enabled}
-                  label={`${band.enabled ? 'Disable' : 'Enable'} ${band.guest ? 'guest' : 'host'} Wi-Fi`}
-                />
-              </form>
-            </div>
-          {/each}
-        </div>
+        <EmptyState title="IPv6 status is unavailable." />
       {/if}
-
-      <p class="note">
-        SSID and password editing are not exposed by the verified MB115 API path. Use the router UI
-        for those fields.
-      </p>
+      <Note class="mt-3">IPv6 status is read-only.</Note>
     </GlassPanel>
 
-    <GlassPanel padding="lg">
-      <div class="panel-head">
-        <div>
-          <span class="eyebrow">Clients</span>
-          <h2>Connected devices</h2>
-        </div>
-
-      </div>
-
-      <div class="toolbar">
-        <label class="search">
-          <Search size={16} />
-          <input
-            class="input"
-            type="search"
-            placeholder="Search name, IP or MAC"
-            bind:value={query}
-            aria-label="Search clients"
-          />
-        </label>
-
-        <div class="tabs" role="group" aria-label="Filter clients">
-          {#each filters as item}
-            <button
-              class="tab"
-              class:active={filter === item.id}
-              aria-pressed={filter === item.id}
-              onclick={() => (filter = item.id)}
-            >
-              {item.label}
-            </button>
-          {/each}
-        </div>
-      </div>
-
-      <DeviceList
-        devices={filteredDevices}
-        emptyLabel={query ? 'No clients match this search.' : 'No clients in this group.'}
-      />
-    </GlassPanel>
+    <div class="grid gap-4 lg:grid-cols-2">
+      <DdnsPanel ddns={content.ddns} />
+      <LanIpPanel lan={content.lanConfig} />
+    </div>
 
     <GlassPanel padding="lg">
-      <div class="panel-head">
-        <div>
-          <span class="eyebrow">DHCP</span>
-          <h2>Leases</h2>
-        </div>
-
-      </div>
-
-      {#if data.leases.length === 0}
-        <div class="empty">
-          <Users size={28} />
-          <p>No DHCP leases reported.</p>
-        </div>
+      <PanelHeader eyebrow="DHCP" title="Leases">
+        {#snippet actions()}<Badge tone="neutral">{leases.length} leases</Badge>{/snippet}
+      </PanelHeader>
+      {#if leases.length === 0}
+        <EmptyState title="No DHCP leases reported." />
       {:else}
-        <div class="table-wrap">
-          <table class="table">
+        <div class="overflow-x-auto rounded-xl border border-border">
+          <table class="w-full border-collapse text-[0.88rem] [&_th]:border-b [&_th]:border-border [&_th]:px-3 [&_th]:py-2.5 [&_th]:text-left [&_th]:text-[0.7rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.06em] [&_th]:text-dim [&_td]:border-b [&_td]:border-border/60 [&_td]:px-3 [&_td]:py-3 [&_tr:last-child_td]:border-b-0">
             <thead>
               <tr><th>Host</th><th>IP</th><th>MAC</th><th>Lease</th></tr>
             </thead>
             <tbody>
-              {#each data.leases as lease (lease.mac)}
+              {#each leases as lease (lease.mac)}
                 <tr>
                   <td>{lease.hostname}</td>
-                  <td class="mono">{lease.ip}</td>
-                  <td class="mono">{lease.mac}</td>
+                  <td class="font-mono">{lease.ip}</td>
+                  <td class="font-mono">{lease.mac}</td>
                   <td>{lease.leaseTime}</td>
                 </tr>
               {/each}
@@ -358,315 +271,14 @@
           </table>
         </div>
       {/if}
+      <Note class="mt-3">
+        IP conflicts are detected by comparing active clients with DHCP leases and static
+        reservations. Manage static reservations below.
+      </Note>
     </GlassPanel>
+
+    <DhcpReservationsPanel {reservations} hosts={devices} />
   </div>
+{:else}
+  <PageLoading label="Loading network details…" panels={4} />
 {/if}
-
-<style>
-  .page-stack {
-    display: grid;
-    gap: 1rem;
-  }
-
-  .split-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1rem;
-  }
-
-  .panel-head {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 0.9rem;
-  }
-
-  .panel-head h2 {
-    margin-top: 0.15rem;
-    font-size: 1.1rem;
-  }
-
-  .eyebrow {
-    color: var(--accent);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-
-  .topology {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr auto 1fr;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .node {
-    display: grid;
-    justify-items: center;
-    gap: 0.2rem;
-    padding: 1rem;
-    border: 1px solid var(--border);
-    border-radius: 1rem;
-    background: color-mix(in oklch, var(--surface-soft) 65%, transparent);
-    text-align: center;
-  }
-
-  .node-router {
-    border-color: color-mix(in oklch, var(--accent) 30%, transparent);
-    background: color-mix(in oklch, var(--accent) 8%, transparent);
-  }
-
-  .node-icon {
-    display: grid;
-    width: 44px;
-    height: 44px;
-    place-items: center;
-    margin-bottom: 0.25rem;
-    border: 1px solid var(--border);
-    border-radius: 0.8rem;
-    background: var(--surface);
-    color: var(--accent);
-  }
-
-  .node-label {
-    color: var(--text-dim);
-    font-size: 0.64rem;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-  }
-
-  .node strong {
-    font-size: 0.95rem;
-  }
-
-  .node small {
-    color: var(--text-dim);
-    font-size: 0.72rem;
-  }
-
-  .connector {
-    position: relative;
-    width: 52px;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
-  }
-
-  .connector::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-    transform: translate(-50%, -50%);
-  }
-
-  .detail-list {
-    display: grid;
-  }
-
-  .detail-list div {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.55rem 0;
-    border-bottom: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
-  }
-
-  .detail-list div:last-child {
-    border-bottom: none;
-  }
-
-  .detail-list span {
-    flex: none;
-    color: var(--text-dim);
-    font-size: 0.7rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-
-  .detail-list strong {
-    overflow-wrap: anywhere;
-    font-size: 0.8rem;
-    font-weight: 600;
-    text-align: right;
-  }
-
-  .wifi-list {
-    display: grid;
-  }
-
-  .wifi-row {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.7rem 0;
-    border-bottom: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
-  }
-
-  .wifi-row:last-child {
-    border-bottom: none;
-  }
-
-  .wifi-icon {
-    display: grid;
-    width: 36px;
-    height: 36px;
-    place-items: center;
-    border: 1px solid color-mix(in oklch, var(--accent) 25%, transparent);
-    border-radius: 0.7rem;
-    background: color-mix(in oklch, var(--accent) 10%, transparent);
-    color: var(--accent);
-  }
-
-  .wifi-icon.off {
-    border-color: var(--border);
-    background: var(--surface-soft);
-    color: var(--text-dim);
-  }
-
-  .wifi-copy {
-    display: grid;
-    min-width: 0;
-  }
-
-  .wifi-copy strong {
-    overflow: hidden;
-    font-size: 0.9rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .wifi-copy span {
-    color: var(--text-dim);
-    font-size: 0.74rem;
-  }
-
-  .wifi-meta {
-    display: grid;
-    justify-items: end;
-    gap: 0.2rem;
-    color: var(--text-dim);
-    font-size: 0.72rem;
-  }
-
-  .note {
-    margin-top: 0.9rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--border);
-    color: var(--text-dim);
-    font-size: 0.74rem;
-  }
-
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.9rem;
-  }
-
-  .search {
-    position: relative;
-    flex: 1;
-    min-width: 220px;
-  }
-
-  .search :global(svg) {
-    position: absolute;
-    top: 50%;
-    left: 0.75rem;
-    color: var(--text-dim);
-    pointer-events: none;
-    transform: translateY(-50%);
-  }
-
-  .search .input {
-    padding-left: 2.2rem;
-  }
-
-  .tabs {
-    display: inline-flex;
-    gap: 0.2rem;
-    padding: 0.2rem;
-    border: 1px solid var(--border);
-    border-radius: 0.7rem;
-    background: color-mix(in oklch, var(--surface-soft) 70%, transparent);
-  }
-
-  .tab {
-    padding: 0.35rem 0.6rem;
-    border: none;
-    border-radius: 0.5rem;
-    background: transparent;
-    color: var(--text-dim);
-    font-size: 0.78rem;
-    font-weight: 600;
-    transition:
-      background 0.15s ease,
-      color 0.15s ease;
-  }
-
-  .tab.active {
-    background: color-mix(in oklch, var(--accent) 12%, transparent);
-    color: var(--text);
-  }
-
-  .table-wrap {
-    overflow-x: auto;
-  }
-
-  @media (max-width: 900px) {
-    .split-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  @media (max-width: 760px) {
-    .topology {
-      grid-template-columns: 1fr;
-      justify-items: center;
-    }
-
-    .node {
-      width: 100%;
-      max-width: 300px;
-    }
-
-    .connector {
-      width: 2px;
-      height: 28px;
-      background: linear-gradient(180deg, transparent, var(--border-strong), transparent);
-    }
-
-    .wifi-row {
-      grid-template-columns: auto minmax(0, 1fr) auto;
-    }
-
-    .wifi-meta {
-      display: none;
-    }
-  }
-
-  @media (max-width: 640px) {
-    .toolbar {
-      align-items: stretch;
-      flex-direction: column;
-    }
-
-    .tabs {
-      justify-content: space-between;
-    }
-
-    .tab {
-      flex: 1;
-    }
-  }
-</style>

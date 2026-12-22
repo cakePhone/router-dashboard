@@ -84,18 +84,19 @@ no benefit in exposing the router session to the browser.
 
 ## Known endpoints
 
-| Endpoint              | Method | Purpose                                       |
-| --------------------- | ------ | --------------------------------------------- |
-| `/cgi/getParm`        | POST   | RSA public key, sequence number, user setting |
-| `/cgi/login`          | POST   | Login with encrypted credentials              |
-| `/cgi/getBusy`        | POST   | Session/busy state                            |
-| `/cgi/clearBusy`      | POST   | Clear the busy flag                           |
-| `/cgi/logout`         | POST   | End the session                               |
-| `/cgi/info`           | POST   | Device info batch (part of the `act` layer)   |
-| `/cgi/getTokenc`      | POST   | Cloud token, not needed locally               |
-| `/cgi/checkCloudConn` | POST   | Cloud connectivity                            |
-| `/cgi/ispinfo`        | POST   | ISP info                                      |
-| `/cgi/log`            | POST   | Logging                                       |
+| Endpoint              | Method | Purpose                                          |
+| --------------------- | ------ | ------------------------------------------------ |
+| `/cgi/getParm`        | POST   | RSA public key, sequence number, user setting    |
+| `/cgi/login`          | POST   | Login with encrypted credentials                 |
+| `/cgi/getBusy`        | POST   | Session/busy state                               |
+| `/cgi/clearBusy`      | POST   | Clear the busy flag                              |
+| `/cgi/logout`         | POST   | End the session                                  |
+| `/cgi/info`           | POST   | Device info batch (part of the `act` layer)      |
+| `/cgi/getTokenc`      | GET    | Cloud device token and `EwebURL` for Mercusys ID |
+| `/cgi/checkCloudConn` | POST   | Cloud connectivity                               |
+| `/cgi/getBindStatus`  | GET    | Mercusys ID bind status for email/token          |
+| `/cgi/ispinfo`        | POST   | ISP info                                         |
+| `/cgi/log`            | POST   | Logging                                          |
 
 ## Post-login `act` layer
 
@@ -165,6 +166,60 @@ double quote; the raw parser preserves both, so no `.env` unescaping is required
 Verified live on MB115-4G firmware 1.10.0: `bun run probe` returns `{"ret":0}` and
 `RouterClient.getSnapshotSafe()` loads a live snapshot. If the account was locked by earlier
 failures, wait for `currForbidTime` before trying again.
+
+## Additional read paths and OID inventory
+
+The dashboard's typed wrapper lives in `src/lib/server/router/api.ts`. Additional
+read-only paths are derived from the OID map and cross-checked against the
+`tplinkrouterc6u` `TPLinkMRClient` reference; they latch off cleanly if the
+MB115 rejects them:
+
+| Resource                     | OID / acts                                                                                                                                                                                                                              | Notes                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Device details               | GET `IGD_DEV_INFO` attrs `description`, `X_TP_IsFD`; GET `ETH_SWITCH` attr `numberOfVirtualPorts`                                                                                                                                       | Model, firmware, hardware, description, factory-default flag, port count                                                          |
+| IPv6 WAN                     | GS `WAN_IP_CONN` attrs `X_TP_IPv6Enabled`, `X_TP_IPv6ConnStatus`, `X_TP_IPv6AddressingType`, `connectionType`, `X_TP_ExternalIPv6Address`, `X_TP_DefaultIPv6Gateway`, `X_TP_IPv6DNSServers`, `X_TP_SitePrefix`, `X_TP_SitePrefixLength` | Probed once and latched off on failure                                                                                            |
+| Serving cell                 | GET `WAN_LTE_LINK_CFG` (`networkType`) + GET `LTE_NET_STATUS` attrs `rfInfoBand`, `rfInfoChannel`, `rfInfoRssi`, `rfInfoRsrp`, `rfInfoRsrq`; GET `LTE_CELL_LOCK` attrs `rfInfoCellIDLock`, `rfInfoEARFCN`, `rfInfoPCI`, `rfInfoCellID`  | `rfInfoBand` uses QMI NAS active-band values (122 = LTE B3), not 3GPP numbers; cell ID is hex                                     |
+| Static reservations          | GL `LAN_DHCP_STATIC_ADDR`; ADD/SET/DEL with row stacks and Default bridge pstack                                                                                                                                                        | Reads `chaddr`, `yiaddr`, `description`, `enable`; MAC/IP/enabled editing from Network                                            |
+| SMS inbox pages              | SET `LTE_SMS_RECVMSGBOX` `PageNumber=N` then GL `LTE_SMS_RECVMSGENTRY`                                                                                                                                                                  | Stops on an empty/repeated page; id uses the router `index` attribute when present                                                |
+| WAN DNS/netmask + DHCP state | GS `WAN_IP_CONN` (`subnetMask`, `DNSServers`) + GET `LAN_HOST_CFG` (`DHCPServerEnable`)                                                                                                                                                 | Included in the snapshot status batch                                                                                             |
+| LTE SNR                      | GET `LTE_NET_STATUS` (`rfInfoSnr`)                                                                                                                                                                                                      | Live MB115 firmware reports tenths of a dB (e.g. 140 -> 14 dB); values above the plausible dB range are normalised to one decimal |
+| IPv6 placeholders            | GS `WAN_IP_CONN` IPv6 attrs                                                                                                                                                                                                             | Unspecified `::` / `0:0:0:0:0:0:0:0` values are filtered to unavailable instead of displayed                                      |
+
+## Settings write paths (verified against router UI, live reads confirmed)
+
+All writes are built server-side, validated before dispatch and sent through the
+serialized encrypted act queue. Changing Wi-Fi, DHCP, LTE or unbind actions can
+interrupt clients or the dashboard session; the Settings UI warns before use.
+
+| Feature               | OID / endpoint                                                                                                                                       | Payload / notes                                                                                                                                                                                                                                                                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Host Wi-Fi            | GET/SET `LAN_WLAN` stack `1,1,0,0,0,0`                                                                                                               | `enable,SSID,SSIDAdvertisementEnabled,standard,X_TP_Bandwidth,autoChannelEnable,channel,transmitPower,beaconType,basicEncryptionModes,basicAuthenticationMode,WPAEncryptionModes,WPAAuthenticationMode,IEEE11iEncryptionModes,IEEE11iAuthenticationMode,X_TP_PreSharedKey`. Channel omitted when auto; password sent only when changed |
+| Guest Wi-Fi           | GET `LAN_WLAN_GUESTNET` + GS `LAN_WLAN_MSSIDENTRY`; SET `LAN_WLAN_MSSIDENTRY` row stack                                                              | `enable,SSID,SSIDAdvertisementEnable,preSharedKey,beaconType,IEEE11iAuthenticationMode,IEEE11iEncryptionModes,isolateClients`; password omitted when unchanged                                                                                                                                                                         |
+| DHCP server           | GET/SET `LAN_HOST_CFG` stack `1,0,0,0,0,0`                                                                                                           | `DHCPServerEnable,DHCPRelay,minAddress,maxAddress,DHCPLeaseTime,IPRouters,domainName,DNSServers`; LAN IP/mask intentionally not writable                                                                                                                                                                                               |
+| Static reservations   | GL `LAN_DHCP_STATIC_ADDR`; ADD with pstack from `L2_BRIDGING_ENTRY` Default (`1,0,0,0,0,0`); SET/DEL with row `__stack`                              | `chaddr,yiaddr,enable`; edit can change MAC, IP and enabled state; toggle sends `enable=1/0`                                                                                                                                                                                                                                           |
+| LTE toggles           | GET/SET `LTE_WAN_CFG` stack `2,1,0,0,0,0`                                                                                                            | `dataSwitchStatusBackup=1/0` or `roamingEnabled=1/0`, with `profileAction=0`                                                                                                                                                                                                                                                           |
+| DMZ                   | GET/SET `DMZ_HOST_CFG` stack `0,0,0,0,0,0`                                                                                                           | `enable=1/0,IPAddress=<ipv4>`                                                                                                                                                                                                                                                                                                          |
+| UPnP                  | GET/SET `UPNP_CFG` stack `0,0,0,0,0,0`                                                                                                               | `Enable=1/0`                                                                                                                                                                                                                                                                                                                           |
+| Mercusys cloud status | GET `CURRENT_USER`, `CURRENT_USER_INFO`, `CLOUD_SERVICE`; POST `/cgi/getTokenc`                                                                      | ID-less `ACT_GET` may be batched; `getTokenc` returns encrypted `Token`/`EwebURL` (validated HTTPS origin)                                                                                                                                                                                                                             |
+| Mercusys cloud flow   | GET `/cgi/getBindStatus?data=...&sign=...`; GET `/cgi/login?Action=5&data=...&sign=...&LoginStatus=0`; SET `CURRENT_USER_INFO` `action=1/6,status=0` | `data` is AES(`email&token`) for bind status and AES(`email\ntoken`) for cloud login; unbind polls GET `CURRENT_USER_INFO` for status 6/10                                                                                                                                                                                             |
+
+`/api/cloud` proxies status/bootstrap (`GET`) and verify/login/bind/unbind
+(`POST`). It never returns local router credentials. The Mercusys cloud iframe
+loads directly from the router-reported HTTPS origin in the browser; the cloud
+device token is posted only to that origin. Local admin login credentials are
+used only server-side for the router's `Action=4` bind payload.
+
+Note: 71xx/9xxx errors are router act errors; `71011` is `HTTP_ERR_FORMAT`.
+When building an act batch, an act with no attributes must not emit an extra
+blank attribute line.
+
+`/js/oid_str.js` is readable without login when the router `Referer` and browser
+User-Agent headers are sent. It contains 341 OID names plus shared firmware
+feature flags. Presence in that map does not imply a verified writable schema:
+firewall port forwarding/ACL/filtering, APN/network selection/SIM PIN, WPS,
+sent/draft SMS, router syslog, router clock/NTP, firmware upgrade info and
+router-side diagnostics OIDs are documented in `docs/recon.md` as unverified and
+not exposed as editors.
 
 ## Diagnostic scripts
 

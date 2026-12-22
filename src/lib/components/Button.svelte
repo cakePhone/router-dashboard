@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { buttonVariants } from './ui/button-variants';
 
   let {
     children,
@@ -24,17 +25,18 @@
     title?: string;
     ariaLabel?: string;
   } = $props();
+
 </script>
 
 <button
   {type}
-  class="btn btn-{variant} btn-{size} {className}"
+  class={buttonVariants(variant, size, className)}
   disabled={disabled || loading}
   aria-busy={loading}
   aria-label={ariaLabel}
   {title}
   {onclick}
 >
-  {#if loading}<span class="spinner" aria-hidden="true"></span>{/if}
+  {#if loading}<span class="size-4 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true"></span>{/if}
   {@render children()}
 </button>

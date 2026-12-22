@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatPercent } from '../format';
+  import { cn } from '../utils/cn';
 
   let {
     value = 0,
@@ -23,20 +24,31 @@
 </script>
 
 <div
-  class="gauge"
-  style="--size: {size}px"
-  data-tone={tone}
+  class="relative grid place-items-center"
+  style="width: {size}px; height: {size}px"
   role="img"
   aria-label={`${label}: ${shown}`}
 >
-  <svg viewBox="0 0 {size} {size}" width={size} height={size} aria-hidden="true">
-    <circle class="track" cx={size / 2} cy={size / 2} r={radius} fill="none" stroke-width="8" />
+  <svg viewBox="0 0 {size} {size}" width={size} height={size} class="absolute inset-0" aria-hidden="true">
     <circle
-      class="value"
+      class="stroke-white/15"
       cx={size / 2}
       cy={size / 2}
       r={radius}
       fill="none"
+      stroke-width="8"
+    />
+    <circle
+      class={cn(
+        'fill-none transition-[stroke-dashoffset] duration-700 ease-[var(--ease)]',
+        tone === 'success' && 'stroke-success',
+        tone === 'warn' && 'stroke-warn',
+        tone === 'danger' && 'stroke-danger',
+        tone === 'accent' && 'stroke-brand',
+      )}
+      cx={size / 2}
+      cy={size / 2}
+      r={radius}
       stroke-width="8"
       stroke-linecap="round"
       stroke-dasharray={circumference}
@@ -44,67 +56,10 @@
       transform={`rotate(-90 ${size / 2} ${size / 2})`}
     />
   </svg>
-  <div class="center">
-    <strong>{shown}</strong>
-    {#if label}<span>{label}</span>{/if}
+  <div class="relative z-[1] grid gap-0.5 text-center">
+    <strong class="font-mono text-base font-medium tabular-nums">{shown}</strong>
+    {#if label}
+      <span class="font-mono text-[0.625rem] uppercase tracking-[0.06em] text-dim">{label}</span>
+    {/if}
   </div>
 </div>
-
-<style>
-  .gauge {
-    position: relative;
-    display: grid;
-    width: var(--size);
-    height: var(--size);
-    place-items: center;
-  }
-
-  svg {
-    position: absolute;
-    inset: 0;
-  }
-
-  .track {
-    stroke: rgb(255 255 255 / 0.15);
-  }
-
-  .value {
-    stroke: var(--gauge-color, var(--accent));
-    transition: stroke-dashoffset 0.6s var(--ease);
-  }
-
-  .gauge[data-tone='success'] {
-    --gauge-color: var(--success);
-  }
-
-  .gauge[data-tone='warn'] {
-    --gauge-color: var(--warn);
-  }
-
-  .gauge[data-tone='danger'] {
-    --gauge-color: var(--danger);
-  }
-
-  .center {
-    position: relative;
-    z-index: 1;
-    display: grid;
-    gap: 0.1rem;
-    text-align: center;
-  }
-
-  .center strong {
-    font-family: var(--font-mono);
-    font-size: 1rem;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .center span {
-    color: var(--text-dim);
-    font-family: var(--font-mono);
-    font-size: 0.625rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-</style>

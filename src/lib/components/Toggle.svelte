@@ -1,25 +1,36 @@
 <script lang="ts">
+  import { Switch } from 'bits-ui';
+  import { cn } from '../utils/cn';
+
   let {
     checked,
     label,
     disabled = false,
     type = 'submit',
     onclick,
+    class: className = '',
   }: {
     checked: boolean;
     label: string;
     disabled?: boolean;
     type?: 'button' | 'submit';
     onclick?: (event: MouseEvent) => void;
+    class?: string;
   } = $props();
 </script>
 
-<button
-  {type}
-  class="switch"
-  role="switch"
-  aria-checked={checked}
-  aria-label={label}
+<Switch.Root
+  {checked}
   {disabled}
+  {type}
   {onclick}
-></button>
+  aria-label={label}
+  class={cn(
+    'relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full border border-border-strong bg-black/40 p-0 transition-colors data-[state=checked]:border-brand data-[state=checked]:bg-brand disabled:opacity-50',
+    className,
+  )}
+>
+  <Switch.Thumb
+    class="pointer-events-none block size-[18px] translate-x-[3px] rounded-full bg-muted transition-transform data-[state=checked]:translate-x-[23px] data-[state=checked]:bg-white"
+  />
+</Switch.Root>

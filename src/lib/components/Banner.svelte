@@ -2,67 +2,32 @@
   import type { Snippet } from 'svelte';
   import CircleAlert from 'lucide-svelte/icons/circle-alert';
   import Info from 'lucide-svelte/icons/info';
+  import { cn } from '../utils/cn';
 
   let {
     tone = 'danger',
     children,
-  }: { tone?: 'danger' | 'warn' | 'info'; children: Snippet } = $props();
+    class: className = '',
+  }: { tone?: 'danger' | 'warn' | 'info'; children: Snippet; class?: string } = $props();
 
   const Icon = $derived(tone === 'info' ? Info : CircleAlert);
+  const tones = {
+    danger: 'border-danger/30 bg-danger/10 [--banner-fg:var(--danger)]',
+    warn: 'border-warn/30 bg-warn/10 [--banner-fg:var(--warn)]',
+    info: 'border-brand/30 bg-brand/10 [--banner-fg:var(--brand)]',
+  };
 </script>
 
-<div class="banner banner-{tone}" role="status">
-  <Icon size={16} />
-  <div class="banner-copy">{@render children()}</div>
+<div
+  class={cn(
+    'mb-4 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-[0.84rem] text-muted',
+    tones[tone],
+    className,
+  )}
+  role="status"
+>
+  <Icon size={16} class="mt-0.5 shrink-0 text-[var(--banner-fg)]" />
+  <div class="flex flex-wrap items-center gap-1.5 [&_strong]:font-semibold [&_strong]:text-fg">
+    {@render children()}
+  </div>
 </div>
-
-<style>
-  .banner {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.55rem;
-    margin-bottom: 1rem;
-    padding: 0.65rem 0.8rem;
-    border: 1px solid var(--banner-border);
-    border-radius: 0.8rem;
-    background: var(--banner-bg);
-    color: var(--text-muted);
-    font-size: 0.84rem;
-  }
-
-  .banner > :global(svg) {
-    flex: none;
-    margin-top: 0.1rem;
-    color: var(--banner-color);
-  }
-
-  .banner-danger {
-    --banner-color: var(--danger);
-    --banner-border: color-mix(in oklch, var(--danger) 28%, transparent);
-    --banner-bg: color-mix(in oklch, var(--danger) 8%, transparent);
-  }
-
-  .banner-warn {
-    --banner-color: var(--warn);
-    --banner-border: color-mix(in oklch, var(--warn) 28%, transparent);
-    --banner-bg: color-mix(in oklch, var(--warn) 8%, transparent);
-  }
-
-  .banner-info {
-    --banner-color: var(--accent);
-    --banner-border: color-mix(in oklch, var(--accent) 28%, transparent);
-    --banner-bg: color-mix(in oklch, var(--accent) 8%, transparent);
-  }
-
-  .banner-copy {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .banner-copy :global(strong) {
-    color: var(--text);
-    font-weight: 600;
-  }
-</style>

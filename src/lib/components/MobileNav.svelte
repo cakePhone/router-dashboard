@@ -1,87 +1,39 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import House from 'lucide-svelte/icons/house';
-  import MessageSquare from 'lucide-svelte/icons/message-square';
-  import Settings from 'lucide-svelte/icons/settings';
-  import Wifi from 'lucide-svelte/icons/wifi';
+  import { MOBILE_NAV_ITEMS, isActivePath } from '../navigation';
+  import { cn } from '../utils/cn';
 
-  const items = [
-    { href: '/', label: 'Overview', icon: House },
-    { href: '/network', label: 'Network', icon: Wifi },
-    { href: '/sms', label: 'Messages', icon: MessageSquare },
-    { href: '/settings', label: 'Settings', icon: Settings },
-  ];
+  let nav: HTMLElement | undefined = $state();
+  const activeHref = $derived(
+    MOBILE_NAV_ITEMS.find((item) => isActivePath(page.url.pathname, item.href))?.href ?? null,
+  );
 
-  function isActive(href: string): boolean {
-    return href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
-  }
+  $effect(() => {
+    if (typeof window === 'undefined' || !nav || !activeHref) return;
+    const active = nav.querySelector<HTMLElement>('a[aria-current="page"]');
+    if (!active) return;
+    const target = active.offsetLeft + active.offsetWidth / 2 - nav.clientWidth / 2;
+    nav.scrollTo({ left: Math.max(0, target), behavior: 'auto' });
+  });
 </script>
 
-<nav class="mobile-nav glass glass-strong" aria-label="Main">
-  {#each items as item}
-    {@const Icon = item.icon}
+<nav
+  class="glass glass-strong fixed inset-x-3 bottom-3 z-30 hidden gap-0.5 overflow-x-auto rounded-lg p-1 max-[980px]:flex [mask-image:linear-gradient(to_right,transparent,#000_0.6rem,#000_calc(100%-0.6rem),transparent)] [-webkit-mask-image:linear-gradient(to_right,transparent,#000_0.6rem,#000_calc(100%-0.6rem),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+  aria-label="Main"
+  bind:this={nav}
+>
+  {#each MOBILE_NAV_ITEMS as item (item.href)}
     <a
       href={item.href}
-      class:active={isActive(item.href)}
-      aria-current={isActive(item.href) ? 'page' : undefined}
+      class={cn(
+        'relative grid flex-[1_0_64px] justify-items-center gap-0.5 rounded-md px-0.5 py-1.5 text-center font-mono text-[0.5625rem] uppercase tracking-[0.03em] text-dim transition',
+        isActivePath(page.url.pathname, item.href) &&
+          'bg-white/6 text-fg before:absolute before:top-0.5 before:left-1/2 before:size-[3px] before:-translate-x-1/2 before:rounded-full before:bg-brand',
+      )}
+      aria-current={isActivePath(page.url.pathname, item.href) ? 'page' : undefined}
     >
-      <Icon size={20} />
+      <item.icon size={18} />
       <span>{item.label}</span>
     </a>
   {/each}
 </nav>
-
-<style>
-  .mobile-nav {
-    display: none;
-  }
-
-  @media (max-width: 980px) {
-    .mobile-nav {
-      position: fixed;
-      right: 0.75rem;
-      bottom: 0.75rem;
-      left: 0.75rem;
-      z-index: 30;
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      padding: 0.3rem;
-      border-radius: var(--radius-lg);
-    }
-
-    a {
-      position: relative;
-      display: grid;
-      justify-items: center;
-      gap: 0.15rem;
-      padding: 0.4rem 0.15rem;
-      border-radius: var(--radius);
-      color: var(--text-dim);
-      font-family: var(--font-mono);
-      font-size: 0.625rem;
-      font-weight: 400;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      transition:
-        background 0.15s ease,
-        color 0.15s ease;
-    }
-
-    a.active {
-      background: rgb(255 255 255 / 0.06);
-      color: var(--text);
-    }
-
-    a.active::before {
-      content: '';
-      position: absolute;
-      top: 0.15rem;
-      left: 50%;
-      width: 3px;
-      height: 3px;
-      border-radius: 50%;
-      background: var(--accent);
-      transform: translateX(-50%);
-    }
-  }
-</style>

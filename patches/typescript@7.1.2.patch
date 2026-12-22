@@ -1,0 +1,80 @@
+diff --git a/dist/api/syncChannel.js b/dist/api/syncChannel.js
+index a6c04fb011db431381d39e8182c6aecb486cde3c..b6820b7336825cb9ba77e5d9305d4209c5ad4cb6 100644
+--- a/dist/api/syncChannel.js
++++ b/dist/api/syncChannel.js
+@@ -140,6 +140,55 @@ export class SyncRpcChannel {
+             this.writeFd = fd;
+             this.pipeFd = fd;
+         }
++        else if (globalThis.Bun && typeof globalThis.Bun.spawn === "function") {
++            // Bun's child_process pipes do not expose parent-end fds yet
++            // (oven-sh/bun#39747). Create socketpairs with libc and pass the
++            // child ends to Bun.spawn as raw stdin/stdout descriptors.
++            const ffi = process.getBuiltinModule("bun:ffi");
++            const libcName = process.platform === "darwin"
++                ? "libSystem.B.dylib"
++                : process.platform === "linux"
++                    ? "libc.so.6"
++                    : undefined;
++            if (!ffi || !libcName) {
++                throw new Error("SyncRpcChannel: Bun sync IPC requires bun:ffi and libc.");
++            }
++            const libc = ffi.dlopen(libcName, {
++                socketpair: {
++                    args: [ffi.FFIType.i32, ffi.FFIType.i32, ffi.FFIType.i32, ffi.FFIType.ptr],
++                    returns: ffi.FFIType.i32,
++                },
++            });
++            const inPair = new Int32Array(2);
++            const outPair = new Int32Array(2);
++            if (libc.symbols.socketpair(1, 1, 0, ffi.ptr(inPair)) !== 0) {
++                throw new Error("SyncRpcChannel: could not create stdin socketpair.");
++            }
++            if (libc.symbols.socketpair(1, 1, 0, ffi.ptr(outPair)) !== 0) {
++                this.fs.closeSync(inPair[0]);
++                this.fs.closeSync(inPair[1]);
++                throw new Error("SyncRpcChannel: could not create stdout socketpair.");
++            }
++            try {
++                this.child = globalThis.Bun.spawn([exe, ...args], {
++                    stdin: inPair[1],
++                    stdout: outPair[1],
++                    stderr: "inherit",
++                });
++            }
++            catch (error) {
++                this.fs.closeSync(inPair[0]);
++                this.fs.closeSync(inPair[1]);
++                this.fs.closeSync(outPair[0]);
++                this.fs.closeSync(outPair[1]);
++                throw error;
++            }
++            this.fs.closeSync(inPair[1]);
++            this.fs.closeSync(outPair[1]);
++            this.readFd = outPair[0];
++            this.writeFd = inPair[0];
++            this.bunPipes = true;
++        }
+         else {
+             // POSIX: use stdio pipe file descriptors directly.
+             this.child = spawn(exe, args, {
+@@ -206,6 +255,19 @@ export class SyncRpcChannel {
+                 this.fs.closeSync(this.pipeFd);
+                 this.pipeFd = undefined;
+             }
++            if (this.bunPipes) {
++                const readFd = this.readFd;
++                const writeFd = this.writeFd;
++                this.bunPipes = false;
++                this.readFd = -1;
++                this.writeFd = -1;
++                if (readFd >= 0)
++                    this.fs.closeSync(readFd);
++                if (writeFd >= 0)
++                    this.fs.closeSync(writeFd);
++                this.child.kill();
++                return;
++            }
+             // Destroy the stdio streams so that their pipe handles are closed
+             // and no longer prevent the event loop from draining.
+             this.child.stdout?.destroy();

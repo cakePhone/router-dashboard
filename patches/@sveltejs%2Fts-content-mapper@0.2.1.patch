@@ -1,0 +1,13 @@
+diff --git a/package.json b/package.json
+index b443c3f3c1f4902db754070b0b6661a8974a45cc..afab8703daf74af06c65e318134eef1d362e1908 100644
+--- a/package.json
++++ b/package.json
+@@ -17,7 +17,7 @@
+   "typescript": {
+     "contentMapper": {
+       "exec": [
+-        "node",
++        "bun",
+         "dist/server.js"
+       ],
+       "compilerOptions": [

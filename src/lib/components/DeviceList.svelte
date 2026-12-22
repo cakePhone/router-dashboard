@@ -8,6 +8,8 @@
   import Tv from 'lucide-svelte/icons/tv';
   import { connectionLabel, deviceName, formatBytes } from '../format';
   import type { Device } from '../types';
+  import { cn } from '../utils/cn';
+  import EmptyState from './ui/EmptyState.svelte';
   import Badge from './Badge.svelte';
   import SignalMeter from './SignalMeter.svelte';
 
@@ -40,31 +42,46 @@
 </script>
 
 {#if devices.length === 0}
-  <div class="empty">
-    <Circle size={28} />
-    <p>{emptyLabel}</p>
-  </div>
+  <EmptyState title={emptyLabel} class="[&_svg]:size-7" />
 {:else}
-  <div class="device-list" class:compact>
+  <div class="grid gap-1.5">
     {#each devices as device (device.mac)}
-      {@const Icon = iconFor(device)}
-      <div class="device-row">
-        <span class="device-icon" data-connection={device.connection}>
+      {const Icon = $derived(iconFor(device))}
+      <div
+        class={cn(
+          'grid items-center gap-2.5 rounded-[0.8rem] border border-transparent px-2.5 py-2 transition hover:border-border hover:bg-brand/5',
+          compact
+            ? 'grid-cols-[auto_minmax(0,1fr)_auto_auto]'
+            : 'grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto] max-[900px]:grid-cols-[auto_minmax(0,1fr)_auto_auto]',
+        )}
+      >
+        <span
+          class={cn(
+            'grid size-[34px] place-items-center rounded-[0.7rem] border bg-surface-soft text-muted',
+            device.connection === 'wired' && 'border-success/25 bg-success/10 text-success',
+            (device.connection === 'host-2g' || device.connection === 'host-5g') &&
+              'border-brand/25 bg-brand/10 text-brand',
+            (device.connection === 'guest-2g' || device.connection === 'guest-5g') &&
+              'border-accent/25 bg-accent/10 text-accent',
+          )}
+        >
           <Icon size={18} />
         </span>
-        <div class="device-copy">
-          <strong>{deviceName(device)}</strong>
-          <span class="mono">{device.mac}</span>
+        <div class="grid min-w-0">
+          <strong class="truncate text-[0.88rem] font-semibold">{deviceName(device)}</strong>
+          <span class="truncate font-mono text-[0.68rem] text-dim">{device.mac}</span>
         </div>
         <Badge tone={connectionTone(device.connection)}>
           {connectionLabel(device.connection)}
         </Badge>
         {#if !compact}
-          <div class="device-ip mono">{device.ip}</div>
-          <div class="device-traffic">
+          <div class="font-mono text-[0.78rem] text-muted max-[900px]:hidden">{device.ip}</div>
+          <div
+            class="grid justify-items-end whitespace-nowrap text-[0.78rem] tabular-nums text-muted max-[900px]:hidden"
+          >
             <span>{formatBytes(device.trafficUsage)}</span>
             {#if device.downSpeed || device.upSpeed}
-              <small>{formatBytes(device.downSpeed)}/s down</small>
+              <small class="text-[0.66rem] text-dim">{formatBytes(device.downSpeed)}/s down</small>
             {/if}
           </div>
         {/if}
@@ -75,113 +92,3 @@
     {/each}
   </div>
 {/if}
-
-<style>
-  .device-list {
-    display: grid;
-    gap: 0.35rem;
-  }
-
-  .device-row {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
-    align-items: center;
-    gap: 0.7rem;
-    padding: 0.55rem 0.6rem;
-    border: 1px solid transparent;
-    border-radius: 0.8rem;
-    transition:
-      background 0.15s ease,
-      border-color 0.15s ease;
-  }
-
-  .device-row:hover {
-    border-color: var(--border);
-    background: color-mix(in oklch, var(--accent) 5%, transparent);
-  }
-
-  .compact .device-row {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-  }
-
-  .device-icon {
-    display: grid;
-    width: 34px;
-    height: 34px;
-    place-items: center;
-    border: 1px solid var(--border);
-    border-radius: 0.7rem;
-    background: var(--surface-soft);
-    color: var(--text-muted);
-  }
-
-  .device-icon[data-connection='host-2g'],
-  .device-icon[data-connection='host-5g'] {
-    border-color: color-mix(in oklch, var(--accent) 25%, transparent);
-    background: color-mix(in oklch, var(--accent) 10%, transparent);
-    color: var(--accent);
-  }
-
-  .device-icon[data-connection='guest-2g'],
-  .device-icon[data-connection='guest-5g'] {
-    border-color: color-mix(in oklch, var(--accent-2) 25%, transparent);
-    background: color-mix(in oklch, var(--accent-2) 10%, transparent);
-    color: var(--accent-2);
-  }
-
-  .device-icon[data-connection='wired'] {
-    border-color: color-mix(in oklch, var(--success) 25%, transparent);
-    background: color-mix(in oklch, var(--success) 10%, transparent);
-    color: var(--success);
-  }
-
-  .device-copy {
-    display: grid;
-    min-width: 0;
-  }
-
-  .device-copy strong {
-    overflow: hidden;
-    font-size: 0.88rem;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .device-copy span {
-    overflow: hidden;
-    color: var(--text-dim);
-    font-size: 0.68rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .device-ip {
-    color: var(--text-muted);
-    font-size: 0.78rem;
-  }
-
-  .device-traffic {
-    display: grid;
-    justify-items: end;
-    color: var(--text-muted);
-    font-size: 0.78rem;
-    white-space: nowrap;
-  }
-
-  .device-traffic small {
-    color: var(--text-dim);
-    font-size: 0.66rem;
-  }
-
-  @media (max-width: 900px) {
-    .device-row {
-      grid-template-columns: auto minmax(0, 1fr) auto auto;
-    }
-
-    .device-ip,
-    .device-traffic {
-      display: none;
-    }
-  }
-</style>

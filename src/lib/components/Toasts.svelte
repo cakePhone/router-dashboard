@@ -1,10 +1,19 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { fly } from 'svelte/transition';
   import CircleAlert from 'lucide-svelte/icons/circle-alert';
   import CircleCheck from 'lucide-svelte/icons/circle-check';
   import Info from 'lucide-svelte/icons/info';
   import X from 'lucide-svelte/icons/x';
-  import { dismissToast, getToasts, type ToastKind } from '../toasts.svelte';
+  import { cn } from '../utils/cn';
+  import {
+    clearToastTimers,
+    dismissToast,
+    getToasts,
+    pauseToast,
+    resumeToast,
+    type ToastKind,
+  } from '../toasts.svelte';
 
   const toasts = $derived(getToasts());
   const icons: Record<ToastKind, typeof CircleCheck> = {
@@ -12,115 +21,100 @@
     error: CircleAlert,
     info: Info,
   };
+  const tones: Record<ToastKind, string> = {
+    success: 'border-white/25',
+    error: 'border-danger/40',
+    info: 'border-border',
+  };
+  const iconTones: Record<ToastKind, string> = {
+    success: 'text-fg',
+    error: 'text-danger',
+    info: 'text-brand',
+  };
+
+  const hovered = new Set<number>();
+  const focused = new Set<number>();
+
+  function prefersReducedMotion(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
+  function toastFly(node: Element, params: { y: number; duration: number }) {
+    if (prefersReducedMotion()) return { duration: 0 };
+    return fly(node, params);
+  }
+
+  function syncPause(id: number): void {
+    if (hovered.has(id) || focused.has(id)) pauseToast(id);
+    else resumeToast(id);
+  }
+
+  function onPointerEnter(id: number): void {
+    hovered.add(id);
+    syncPause(id);
+  }
+  function onPointerLeave(id: number): void {
+    hovered.delete(id);
+    syncPause(id);
+  }
+  function onFocusIn(id: number): void {
+    focused.add(id);
+    syncPause(id);
+  }
+  function onFocusOut(id: number, event: FocusEvent): void {
+    const current = event.currentTarget as HTMLElement | null;
+    const next = event.relatedTarget instanceof Node ? event.relatedTarget : null;
+    if (current?.contains(next)) return;
+    focused.delete(id);
+    syncPause(id);
+  }
+  function close(id: number): void {
+    hovered.delete(id);
+    focused.delete(id);
+    dismissToast(id);
+  }
+
+  onDestroy(() => {
+    clearToastTimers();
+    hovered.clear();
+    focused.clear();
+  });
 </script>
 
-<div class="toast-region" aria-live="polite" aria-atomic="false">
+<div class="fixed right-4 bottom-4 z-[100] grid gap-2.5" aria-live="polite">
   {#each toasts as toast (toast.id)}
-    {@const Icon = icons[toast.kind]}
-    <div class="toast toast-{toast.kind}" transition:fly={{ y: 12, duration: 220 }}>
-      <Icon size={18} class="toast-icon" />
-      <div class="toast-copy">
-        <strong>{toast.title}</strong>
-        {#if toast.message}<span>{toast.message}</span>{/if}
+    {const Icon = $derived(icons[toast.kind])}
+    <div
+      class={cn(
+        'glass-strong flex w-[min(24rem,calc(100vw-2rem))] items-start gap-2.5 rounded-xl border p-3 shadow-2xl backdrop-blur-xl',
+        tones[toast.kind],
+      )}
+      role={toast.kind === 'error' ? 'alert' : 'status'}
+      transition:toastFly={{ y: 12, duration: 220 }}
+      onpointerenter={() => onPointerEnter(toast.id)}
+      onpointerleave={() => onPointerLeave(toast.id)}
+      onfocusin={() => onFocusIn(toast.id)}
+      onfocusout={(event) => onFocusOut(toast.id, event)}
+    >
+      <Icon size={18} class={cn('mt-0.5 shrink-0', iconTones[toast.kind])} aria-hidden="true" />
+      <div class="grid min-w-0 flex-1 gap-0.5">
+        <strong class="break-words text-[0.82rem] font-semibold">{toast.title}</strong>
+        {#if toast.message}
+          <span class="break-words text-[0.76rem] leading-snug text-muted">{toast.message}</span>
+        {/if}
       </div>
       <button
-        class="toast-close"
-        aria-label="Dismiss notification"
-        onclick={() => dismissToast(toast.id)}
+        class="grid size-7 shrink-0 place-items-center rounded-md text-dim transition hover:bg-white/10 hover:text-fg"
+        type="button"
+        aria-label={`Dismiss notification: ${toast.title}`}
+        onclick={() => close(toast.id)}
       >
-        <X size={15} />
+        <X size={15} aria-hidden="true" />
       </button>
     </div>
   {/each}
 </div>
-
-<style>
-  .toast-region {
-    position: fixed;
-    right: 1rem;
-    bottom: 1rem;
-    z-index: 100;
-    display: grid;
-    gap: 0.55rem;
-    width: min(390px, calc(100vw - 2rem));
-    pointer-events: none;
-  }
-
-  .toast {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 0.65rem;
-    align-items: start;
-    padding: 0.8rem 0.85rem;
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--toast-color, var(--accent));
-    border-radius: 0.95rem;
-    background: var(--surface-strong);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(18px) saturate(140%);
-    pointer-events: auto;
-  }
-
-  .toast-success {
-    --toast-color: var(--success);
-  }
-
-  .toast-error {
-    --toast-color: var(--danger);
-  }
-
-  .toast-info {
-    --toast-color: var(--accent);
-  }
-
-  .toast-icon {
-    margin-top: 0.1rem;
-    color: var(--toast-color);
-  }
-
-  .toast-copy {
-    display: grid;
-    gap: 0.15rem;
-    min-width: 0;
-  }
-
-  .toast-copy strong {
-    font-size: 0.88rem;
-    font-weight: 650;
-  }
-
-  .toast-copy span {
-    color: var(--text-muted);
-    font-size: 0.8rem;
-    overflow-wrap: anywhere;
-  }
-
-  .toast-close {
-    display: grid;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    place-items: center;
-    border: 1px solid transparent;
-    border-radius: 0.5rem;
-    background: transparent;
-    color: var(--text-dim);
-    transition:
-      background 0.15s ease,
-      color 0.15s ease;
-  }
-
-  .toast-close:hover {
-    background: var(--surface-soft);
-    color: var(--text);
-  }
-
-  @media (max-width: 980px) {
-    .toast-region {
-      right: 0.75rem;
-      bottom: 92px;
-      left: 0.75rem;
-      width: auto;
-    }
-  }
-</style>

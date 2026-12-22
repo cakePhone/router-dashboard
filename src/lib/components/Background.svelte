@@ -2,119 +2,63 @@
   import type { BackgroundImage } from '../types';
 
   let { image }: { image: BackgroundImage | null } = $props();
+  let failed = $state(false);
+
+  $effect(() => {
+    // Reset the broken-image state when the daily/background URL changes.
+    void image?.url;
+    failed = false;
+  });
 </script>
 
-{#if image}
-  <div class="background" style:--bg-color={image.color} aria-hidden="true">
+{#if image && !failed}
+  <div
+    class="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+    style:background-color={image.color}
+    aria-hidden="true"
+  >
+    <div class="absolute inset-0 bg-[radial-gradient(120%_100%_at_50%_0%,rgb(60_60_60/0.55),#000_68%)]"></div>
     <img
-      class="photo"
+      class="absolute inset-0 block size-full scale-[1.012] object-cover object-center [filter:saturate(0.72)_brightness(0.82)_contrast(1.05)_blur(1.25px)]"
       src={image.url}
       alt=""
-      crossorigin="anonymous"
       loading="eager"
       decoding="async"
       fetchpriority="high"
+      onerror={() => (failed = true)}
     />
-    <div class="scrim"></div>
-    <div class="dots"></div>
+    <div
+      class="absolute inset-0 bg-[linear-gradient(180deg,rgb(0_0_0/0.24),rgb(0_0_0/0.34)_55%,rgb(0_0_0/0.72))]"
+    ></div>
+    <div
+      class="absolute inset-0 bg-[radial-gradient(circle,rgb(255_255_255/0.22)_1px,transparent_1.5px)] bg-[length:16px_16px] opacity-10 mix-blend-difference [mask-image:linear-gradient(180deg,black,transparent_85%)] [-webkit-mask-image:linear-gradient(180deg,black,transparent_85%)]"
+    ></div>
   </div>
-  <div class="credit">
+  <div
+    class="fixed right-4 bottom-4 z-40 max-w-[min(90vw,28rem)] overflow-hidden text-ellipsis whitespace-nowrap rounded-md border border-border bg-[rgb(22_22_22/0.55)] px-2.5 py-1.5 font-mono text-[0.6875rem] tracking-[0.02em] text-muted backdrop-blur-[45px] backdrop-saturate-[1.4] max-[980px]:right-3 max-[980px]:bottom-[5.6rem] max-[980px]:max-w-[calc(100vw-1.5rem)]"
+  >
     <span>
       Photo by
-      <a href={image.photographerUrl} target="_blank" rel="noopener noreferrer">
+      <a
+        class="text-fg hover:text-accent hover:underline hover:underline-offset-2"
+        href={image.photographerUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
         {image.photographer}
       </a>
       on
-      <a href={image.unsplashUrl} target="_blank" rel="noopener noreferrer">Unsplash</a>
+      <a
+        class="text-fg hover:text-accent hover:underline hover:underline-offset-2"
+        href={image.unsplashUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+      >Unsplash</a>
     </span>
   </div>
 {:else}
-  <div class="background fallback" aria-hidden="true"></div>
+  <div
+    class="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[radial-gradient(120%_100%_at_50%_0%,rgb(60_60_60/0.55),#000_68%)]"
+    aria-hidden="true"
+  ></div>
 {/if}
-
-<style>
-  .background {
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    overflow: hidden;
-    pointer-events: none;
-    background-color: var(--bg-color, var(--bg-deep));
-  }
-
-  .photo {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center;
-    filter: grayscale(1) blur(24px) brightness(0.5) contrast(1.1);
-    transform: scale(1.08);
-  }
-
-  .scrim {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      180deg,
-      rgb(0 0 0 / 0.35),
-      rgb(0 0 0 / 0.55) 55%,
-      rgb(0 0 0 / 0.75)
-    );
-  }
-
-  .dots {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, rgb(255 255 255 / 0.22) 1px, transparent 1.5px);
-    background-size: 16px 16px;
-    opacity: 0.16;
-    mix-blend-mode: difference;
-    mask-image: linear-gradient(180deg, black, transparent 85%);
-    -webkit-mask-image: linear-gradient(180deg, black, transparent 85%);
-  }
-
-  .fallback {
-    background: radial-gradient(120% 100% at 50% 0%, rgb(60 60 60 / 0.5), #000 65%);
-  }
-
-  .credit {
-    position: fixed;
-    right: 1rem;
-    bottom: 1rem;
-    z-index: 40;
-    max-width: min(90vw, 28rem);
-    overflow: hidden;
-    padding: 0.35rem 0.55rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: rgb(60 60 60 / 0.6);
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    letter-spacing: 0.02em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    backdrop-filter: blur(45px);
-    -webkit-backdrop-filter: blur(45px);
-  }
-
-  .credit a {
-    color: var(--text);
-    text-decoration: none;
-  }
-
-  .credit a:hover {
-    color: var(--accent-2);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-
-  @media (max-width: 980px) {
-    .credit {
-      right: 0.75rem;
-      bottom: 5.6rem;
-      max-width: calc(100vw - 1.5rem);
-    }
-  }
-</style>

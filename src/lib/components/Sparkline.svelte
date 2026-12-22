@@ -38,7 +38,7 @@
 </script>
 
 <svg
-  class="sparkline"
+  class="w-full overflow-visible"
   style="height: {height}px"
   viewBox="0 0 {width} {height}"
   preserveAspectRatio="none"
@@ -56,10 +56,3 @@
     vector-effect="non-scaling-stroke"
   />
 </svg>
-
-<style>
-  .sparkline {
-    width: 100%;
-    overflow: visible;
-  }
-</style>

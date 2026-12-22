@@ -2,159 +2,69 @@
   import CircleAlert from 'lucide-svelte/icons/circle-alert';
   import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import Terminal from 'lucide-svelte/icons/terminal';
+  import { buttonVariants } from './ui/button-variants';
   import type { ApiError } from '../types';
+  import Badge from './Badge.svelte';
   import Button from './Button.svelte';
   import GlassPanel from './GlassPanel.svelte';
 
   let { error, onRetry }: { error: ApiError; onRetry?: () => void } = $props();
 
   const setupError = $derived(error.code === 'auth' || error.code === 'config');
+  const steps = [
+    ['1', 'Set', 'ROUTER_PASSWORD', "in .env to the router's local admin password."],
+    ['2', 'Or set', 'ROUTER_MOCK=1', 'in .env.local to explore the dashboard with demo data.'],
+    ['3', 'Run', 'bun run probe', 'to test the router login without printing the password.'],
+  ];
 </script>
 
-<GlassPanel class="error-state" padding="lg">
-  <div class="icon"><CircleAlert size={28} /></div>
-  <div class="copy">
-    <div class="eyebrow-row">
-      <span class="badge badge-danger">Router unavailable</span>
-      <span class="code mono">{error.code}{error.ret ? ` / ${error.ret}` : ''}</span>
+<GlassPanel padding="lg" class="grid max-w-[860px] grid-cols-[auto_minmax(0,1fr)] items-start gap-5">
+  <div
+    class="grid size-[54px] place-items-center rounded-2xl border border-danger/30 bg-danger/15 text-danger"
+  >
+    <CircleAlert size={28} />
+  </div>
+  <div class="grid gap-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <Badge tone="danger">Router unavailable</Badge>
+      <span class="font-mono text-[0.72rem] text-dim">
+        {error.code}{error.ret ? ` / ${error.ret}` : ''}
+      </span>
     </div>
-    <h2>{error.message}</h2>
-    {#if error.hint}<p class="hint">{error.hint}</p>{/if}
+    <h2 class="text-xl font-medium">{error.message}</h2>
+    {#if error.hint}<p class="max-w-[68ch] text-muted">{error.hint}</p>{/if}
 
     {#if setupError}
-      <div class="steps">
-        <div class="step">
-          <span>1</span>
-          <p>
-            Set <code>ROUTER_PASSWORD</code> in <code>.env</code> to the router's local admin password.
-          </p>
-        </div>
-        <div class="step">
-          <span>2</span>
-          <p>
-            Or set <code>ROUTER_MOCK=1</code> in <code>.env.local</code> to explore the dashboard with
-            demo data.
-          </p>
-        </div>
-        <div class="step">
-          <span>3</span>
-          <p>
-            Run <code>bun run probe</code> to test the router login without printing the password.
-          </p>
-        </div>
+      <div class="grid gap-2">
+        {#each steps as [number, lead, code, tail] (number)}
+          <div
+            class="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2.5 rounded-xl border border-border bg-white/3 px-3 py-2.5"
+          >
+            <span
+              class="grid size-[22px] place-items-center rounded-full bg-brand/15 text-[0.7rem] font-bold text-brand"
+            >
+              {number}
+            </span>
+            <p class="text-[0.86rem] text-muted">
+              {lead} <code class="rounded bg-white/8 px-1.5 py-0.5 font-mono text-[0.78rem]">{code}</code>
+              {tail}
+            </p>
+          </div>
+        {/each}
       </div>
     {/if}
 
-    <div class="actions">
+    <div class="flex flex-wrap items-center gap-2">
       {#if onRetry}
         <Button variant="primary" onclick={onRetry}>
           <RefreshCw size={16} />
           Try again
         </Button>
       {/if}
-      <a class="btn btn-ghost" href="/settings">
+      <a class={buttonVariants('ghost')} href="/settings">
         <Terminal size={16} />
         Diagnostics
       </a>
     </div>
   </div>
 </GlassPanel>
-
-<style>
-  :global(.error-state) {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 1.2rem;
-    align-items: start;
-    max-width: 860px;
-  }
-
-  .icon {
-    display: grid;
-    width: 54px;
-    height: 54px;
-    place-items: center;
-    border: 1px solid color-mix(in oklch, var(--danger) 30%, transparent);
-    border-radius: 1rem;
-    background: color-mix(in oklch, var(--danger) 12%, transparent);
-    color: var(--danger);
-  }
-
-  .copy {
-    display: grid;
-    gap: 0.7rem;
-  }
-
-  .eyebrow-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .code {
-    color: var(--text-dim);
-    font-size: 0.72rem;
-  }
-
-  .hint {
-    max-width: 68ch;
-    color: var(--text-muted);
-  }
-
-  .steps {
-    display: grid;
-    gap: 0.5rem;
-    margin-top: 0.25rem;
-  }
-
-  .step {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 0.6rem;
-    align-items: start;
-    padding: 0.6rem 0.7rem;
-    border: 1px solid var(--border);
-    border-radius: 0.8rem;
-    background: color-mix(in oklch, var(--surface-soft) 65%, transparent);
-  }
-
-  .step > span {
-    display: grid;
-    width: 22px;
-    height: 22px;
-    place-items: center;
-    border-radius: 50%;
-    background: color-mix(in oklch, var(--accent) 14%, transparent);
-    color: var(--accent);
-    font-size: 0.7rem;
-    font-weight: 700;
-  }
-
-  .step p {
-    color: var(--text-muted);
-    font-size: 0.86rem;
-  }
-
-  code {
-    padding: 0.05rem 0.3rem;
-    border: 1px solid var(--border);
-    border-radius: 0.35rem;
-    background: color-mix(in oklch, var(--bg-deep) 55%, transparent);
-    font-family: var(--font-mono);
-    font-size: 0.82em;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 0.35rem;
-  }
-
-  @media (max-width: 640px) {
-    :global(.error-state) {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>

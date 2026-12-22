@@ -1,5 +1,6 @@
 <script lang="ts">
   import { signalLabel, signalTone } from '../format';
+  import { cn } from '../utils/cn';
 
   let {
     level = 0,
@@ -18,87 +19,45 @@
   const accessibleLabel = $derived(label ?? `Signal: ${signalLabel(level)}`);
 </script>
 
-<div class="signal signal-{size}" role="img" aria-label={accessibleLabel}>
-  <div class="bars" data-tone={tone} aria-hidden="true">
+<div class="inline-flex items-end gap-2" role="img" aria-label={accessibleLabel}>
+  <div
+    class={cn(
+      'flex items-end',
+      size === 'sm' && 'h-4 gap-[2px]',
+      size === 'md' && 'h-[22px] gap-[3px]',
+      size === 'lg' && 'h-[30px] gap-1',
+      tone === 'success' && 'text-success',
+      tone === 'warn' && 'text-warn',
+      tone === 'danger' && 'text-danger',
+      tone !== 'success' && tone !== 'warn' && tone !== 'danger' && 'text-brand',
+    )}
+    aria-hidden="true"
+  >
     {#each bars as bar}
-      <span class="bar" class:active={bar <= level} style="--bar: {bar}"></span>
+      <span
+        class={cn(
+          'rounded-full transition-[background,height] duration-200',
+          size === 'sm' ? 'w-[3px]' : size === 'lg' ? 'w-1.5' : 'w-1',
+          bar <= level ? 'bg-current' : 'bg-dim/30',
+        )}
+        style="--bar: {bar}; height: {size === 'sm'
+          ? `calc(4px + var(--bar) * 2.2px)`
+          : size === 'lg'
+            ? `calc(7px + var(--bar) * 4.4px)`
+            : `calc(5px + var(--bar) * 3.2px)`}"
+      ></span>
     {/each}
   </div>
-  {#if showLabel}<span class="label">{label ?? signalLabel(level)}</span>{/if}
+  {#if showLabel}
+    <span
+      class={cn(
+        'font-mono tracking-[0.02em] text-muted',
+        size === 'sm' && 'text-[0.72rem]',
+        size === 'md' && 'text-[0.6875rem]',
+        size === 'lg' && 'text-[0.85rem]',
+      )}
+    >
+      {label ?? signalLabel(level)}
+    </span>
+  {/if}
 </div>
-
-<style>
-  .signal {
-    display: inline-flex;
-    align-items: flex-end;
-    gap: 0.5rem;
-  }
-
-  .bars {
-    display: flex;
-    align-items: flex-end;
-    gap: 3px;
-    height: 22px;
-  }
-
-  .bar {
-    width: 4px;
-    height: calc(5px + var(--bar) * 3.2px);
-    border-radius: 999px;
-    background: color-mix(in oklch, var(--text-dim) 28%, transparent);
-    transition:
-      background 0.2s ease,
-      height 0.2s ease;
-  }
-
-  .bar.active {
-    background: var(--signal-color, var(--accent));
-  }
-
-  .bars[data-tone='success'] {
-    --signal-color: var(--success);
-  }
-
-  .bars[data-tone='warn'] {
-    --signal-color: var(--warn);
-  }
-
-  .bars[data-tone='danger'] {
-    --signal-color: var(--danger);
-  }
-
-  .label {
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    letter-spacing: 0.02em;
-  }
-
-  .signal-sm .bars {
-    height: 16px;
-    gap: 2px;
-  }
-
-  .signal-sm .bar {
-    width: 3px;
-    height: calc(4px + var(--bar) * 2.2px);
-  }
-
-  .signal-sm .label {
-    font-size: 0.72rem;
-  }
-
-  .signal-lg .bars {
-    height: 30px;
-    gap: 4px;
-  }
-
-  .signal-lg .bar {
-    width: 6px;
-    height: calc(7px + var(--bar) * 4.4px);
-  }
-
-  .signal-lg .label {
-    font-size: 0.85rem;
-  }
-</style>

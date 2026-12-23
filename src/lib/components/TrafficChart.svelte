@@ -85,6 +85,13 @@
     return () => observer.disconnect();
   });
 
+  let plot: HTMLDivElement | undefined = $state();
+  let tooltip: HTMLDivElement | undefined = $state();
+  let activeIndex = $state<number | null>(null);
+  let hovering = $state(false);
+  let keyboardFocused = $state(false);
+  let touchPinned = $state(false);
+
   const WIDTH = 720;
   const compact = $derived(measuredWidth > 0 && measuredWidth < 480);
   const width = $derived(measuredWidth > 0 ? Math.max(260, Math.round(measuredWidth)) : WIDTH);
@@ -106,6 +113,13 @@
   const dayFormatter = new Intl.DateTimeFormat('en', {
     month: 'short',
     day: 'numeric',
+  });
+  const tooltipTimeFormatter = new Intl.DateTimeFormat('en', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
   });
 
   const rawPoints: TrafficChartPoint[] = $derived.by(() => {
@@ -330,6 +344,7 @@
     return {
       height: chartHeight,
       baseY,
+      pointXs: centers,
       yTicks,
       bars,
       lines,
@@ -338,7 +353,214 @@
   });
 
   const resolvedLabel = $derived(ariaLabel ?? title);
+
+  function formatMetric(value: number): string {
+    return formatValue ? formatValue(value) : compactFormatter.format(value);
+  }
+
+  function tooltipTime(point: TrafficChartPoint, index: number): string {
+    if (typeof point.t === 'number' && Number.isFinite(point.t)) {
+      const date = new Date(point.t);
+      if (!Number.isNaN(date.getTime())) return tooltipTimeFormatter.format(date);
+    }
+    return point.label ?? String(index + 1);
+  }
+
+  const activePoint = $derived.by(() => {
+    if (activeIndex === null || rawPoints.length === 0) return null;
+    const index = Math.min(Math.max(activeIndex, 0), rawPoints.length - 1);
+    return { point: rawPoints[index], index };
+  });
+
+  const activeX = $derived.by(() => {
+    if (!activePoint) return null;
+    return chart.pointXs[activePoint.index] ?? pad.left;
+  });
+  const activeXPercent = $derived(activeX === null ? 0 : (activeX / width) * 100);
+
+  const activeSeries = $derived.by(() => {
+    if (!activePoint) {
+      return [] as Array<{
+        key: SeriesKey;
+        label: string;
+        color: string;
+        value: number;
+        y: number;
+      }>;
+    }
+    const innerH = Math.max(1, chart.baseY - pad.top);
+    const values: Array<{
+      key: SeriesKey;
+      label: string;
+      color: string;
+      value: number;
+      y: number;
+    }> = [];
+    for (const item of series) {
+      const value = valueOf(activePoint.point, item.key);
+      if (value === null) continue;
+      values.push({
+        ...item,
+        value,
+        y: chart.baseY - (value / yMax) * innerH,
+      });
+    }
+    return values;
+  });
+
+  const activeAnchorY = $derived(
+    activeSeries.length > 0 ? Math.min(...activeSeries.map((item) => item.y)) : chart.baseY,
+  );
+
+  const liveText = $derived.by(() => {
+    if (!activePoint) return '';
+    const time = tooltipTime(activePoint.point, activePoint.index);
+    const values = activeSeries
+      .map((item) => `${item.label} ${formatMetric(item.value)}`)
+      .join(', ');
+    return values ? `${time}, ${values}` : time;
+  });
+
+  function selectFromClientX(clientX: number): void {
+    if (!plot || rawPoints.length === 0) return;
+    const rect = plot.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const targetX = ((clientX - rect.left) / rect.width) * width;
+    let nearest = 0;
+    let bestDistance = Infinity;
+    for (let index = 0; index < chart.pointXs.length; index += 1) {
+      const distance = Math.abs(chart.pointXs[index] - targetX);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        nearest = index;
+      }
+    }
+    activeIndex = nearest;
+  }
+
+  function handlePointerDown(event: PointerEvent): void {
+    if (rawPoints.length === 0) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    keyboardFocused = false;
+    touchPinned = event.pointerType === 'touch';
+    hovering = event.pointerType !== 'touch';
+    selectFromClientX(event.clientX);
+  }
+
+  function handlePointerMove(event: PointerEvent): void {
+    if (rawPoints.length === 0) return;
+    if (event.pointerType === 'touch' && !touchPinned) return;
+    if (event.pointerType !== 'touch') hovering = true;
+    selectFromClientX(event.clientX);
+  }
+
+  function handlePointerLeave(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return;
+    hovering = false;
+    if (!keyboardFocused) activeIndex = null;
+  }
+
+  function handlePointerCancel(event: PointerEvent): void {
+    if (event.pointerType !== 'touch') return;
+    touchPinned = false;
+    if (!keyboardFocused) activeIndex = null;
+  }
+
+  function handleFocus(): void {
+    if (rawPoints.length === 0) return;
+    if (activeIndex === null) {
+      activeIndex = rawPoints.length - 1;
+      keyboardFocused = true;
+    }
+  }
+
+  function handleBlur(): void {
+    keyboardFocused = false;
+    touchPinned = false;
+    if (!hovering) activeIndex = null;
+  }
+
+  function handleKeydown(event: KeyboardEvent): void {
+    if (rawPoints.length === 0) return;
+    if (event.key === 'Escape') {
+      activeIndex = null;
+      touchPinned = false;
+      return;
+    }
+    const count = rawPoints.length;
+    let next: number | null = null;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      next = activeIndex === null ? count - 2 : activeIndex - 1;
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      next = activeIndex === null ? count - 1 : activeIndex + 1;
+    } else if (event.key === 'Home') {
+      next = 0;
+    } else if (event.key === 'End') {
+      next = count - 1;
+    }
+    if (next === null) return;
+    event.preventDefault();
+    keyboardFocused = true;
+    touchPinned = false;
+    activeIndex = Math.min(count - 1, Math.max(0, next));
+  }
+
+  function handleWindowPointerDown(event: PointerEvent): void {
+    if (!touchPinned) return;
+    const target = event.target;
+    if (plot && target instanceof Node && plot.contains(target)) return;
+    touchPinned = false;
+    if (!keyboardFocused) activeIndex = null;
+  }
+
+  function updateTooltipPosition(): void {
+    if (!plot || !tooltip || !activePoint || activeX === null) return;
+    const plotRect = plot.getBoundingClientRect();
+    const tooltipRect = tooltip.getBoundingClientRect();
+    const pointX = plotRect.left + (activeX / width) * plotRect.width;
+    const pointY = plotRect.top + (activeAnchorY / chart.height) * plotRect.height;
+    const margin = 8;
+    const maxLeft = Math.max(margin, window.innerWidth - tooltipRect.width - margin);
+    const left = Math.min(Math.max(margin, pointX - tooltipRect.width / 2), maxLeft);
+    let top = pointY - tooltipRect.height - 12;
+    if (top < margin) {
+      top = Math.min(
+        Math.max(margin, window.innerHeight - tooltipRect.height - margin),
+        pointY + 14,
+      );
+    }
+    tooltip.style.left = `${Math.round(left)}px`;
+    tooltip.style.top = `${Math.round(Math.max(margin, top))}px`;
+  }
+
+  $effect(() => {
+    const element = tooltip;
+    const point = activePoint;
+    if (!element) return;
+    if (!point) {
+      if (element.matches(':popover-open')) element.hidePopover();
+      return;
+    }
+    if (!element.matches(':popover-open')) {
+      try {
+        element.showPopover();
+      } catch {
+        return;
+      }
+    }
+    updateTooltipPosition();
+  });
+
+  function handleViewportChange(): void {
+    if (activePoint) updateTooltipPosition();
+  }
 </script>
+
+<svelte:window
+  onpointerdown={handleWindowPointerDown}
+  onresize={handleViewportChange}
+  onscroll={handleViewportChange}
+/>
 
 {#if !hasData}
   <div
@@ -363,13 +585,33 @@
       </div>
     {/if}
 
-    <svg
-      class="w-full overflow-visible" style="height: {chart.height}px"
-      viewBox="0 0 {width} {chart.height}"
-      preserveAspectRatio="xMidYMid meet"
-      role="img"
-      aria-label={resolvedLabel}
+    <div
+      bind:this={plot}
+      class="relative rounded-md select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      style="height: {chart.height}px; touch-action: pan-y;"
+      role="slider"
+      aria-orientation="horizontal"
+      aria-valuemin={0}
+      aria-valuemax={Math.max(0, rawPoints.length - 1)}
+      aria-valuenow={activeIndex ?? Math.max(0, rawPoints.length - 1)}
+      aria-valuetext={activePoint ? liveText : resolvedLabel}
+      tabindex="0"
+      aria-label={`${resolvedLabel}. Hover, tap or use the left and right arrow keys to inspect samples.`}
+      onpointerdown={handlePointerDown}
+      onpointermove={handlePointerMove}
+      onpointerleave={handlePointerLeave}
+      onpointercancel={handlePointerCancel}
+      onfocus={handleFocus}
+      onblur={handleBlur}
+      onkeydown={handleKeydown}
     >
+      <svg
+        class="block h-full w-full overflow-visible"
+        viewBox="0 0 {width} {chart.height}"
+        preserveAspectRatio="xMidYMid meet"
+        aria-hidden="true"
+        focusable="false"
+      >
       <title>{title}</title>
 
       {#each chart.yTicks as tick}
@@ -452,6 +694,55 @@
           {tick.label}
         </text>
       {/each}
-    </svg>
+      </svg>
+
+      {#if activePoint}
+        <div
+          class="pointer-events-none absolute w-px -translate-x-1/2 opacity-55"
+          style="left: {activeXPercent}%; top: {pad.top}px; height: {Math.max(0, chart.baseY - pad.top)}px; background: var(--border-strong);"
+          aria-hidden="true"
+        ></div>
+        {#each activeSeries as item (item.key)}
+          <span
+            class="pointer-events-none absolute z-10 size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2"
+            style="left: {activeXPercent}%; top: {(item.y / chart.height) * 100}%; background: {item.color}; border-color: var(--bg);"
+            aria-hidden="true"
+          ></span>
+        {/each}
+        <div
+          bind:this={tooltip}
+          popover="manual"
+          role="tooltip"
+          class="pointer-events-none fixed inset-auto z-50 m-0 w-max max-w-[min(20rem,calc(100vw-1rem))] rounded-lg border border-border-strong bg-[#1b1b1b] px-2.5 py-1.5 text-left shadow-[0_12px_30px_-14px_rgb(0_0_0/0.95)]"
+        >
+          <time
+            class="block font-mono text-[0.6rem] leading-tight tracking-[0.04em] text-dim"
+            datetime={activePoint.point.t !== undefined &&
+            Number.isFinite(activePoint.point.t)
+              ? new Date(activePoint.point.t).toISOString()
+              : undefined}
+          >
+            {tooltipTime(activePoint.point, activePoint.index)}
+          </time>
+          <div class="mt-1 grid gap-0.5">
+            {#each activeSeries as item (item.key)}
+              <div class="flex items-center justify-between gap-3 font-mono text-[0.68rem]">
+                <span class="inline-flex items-center gap-1.5 text-dim">
+                  <span
+                    class="size-2 rounded-[2px]"
+                    style="background: {item.color};"
+                    aria-hidden="true"
+                  ></span>
+                  {item.label}
+                </span>
+                <strong class="text-fg">{formatMetric(item.value)}</strong>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveText}</span>
+    </div>
   </div>
 {/if}

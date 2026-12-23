@@ -3,12 +3,8 @@
   import ArrowDown from 'lucide-svelte/icons/arrow-down';
   import ArrowUp from 'lucide-svelte/icons/arrow-up';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import Cpu from 'lucide-svelte/icons/cpu';
   import Globe from 'lucide-svelte/icons/globe';
-  import ListChecks from 'lucide-svelte/icons/list-checks';
   import MessageSquare from 'lucide-svelte/icons/message-square';
-  import RadioTower from 'lucide-svelte/icons/radio-tower';
-  import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import Users from 'lucide-svelte/icons/users';
   import Wifi from 'lucide-svelte/icons/wifi';
   import Badge from '../lib/components/Badge.svelte';
@@ -18,7 +14,6 @@
   import Gauge from '../lib/components/Gauge.svelte';
   import GlassPanel from '../lib/components/GlassPanel.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import PageFootnote from '../lib/components/ui/PageFootnote.svelte';
   import PanelHeader from '../lib/components/ui/PanelHeader.svelte';
   import { buttonVariants } from '../lib/components/ui/button-variants';
   import PageLoading from '../lib/components/PageLoading.svelte';
@@ -53,7 +48,11 @@
   const snapshotSource = createSnapshotResource(() => data.snapshot);
   const dataError = $derived(snapshotSource.dataError);
 
-  let speedHistory = $state({ rx: [] as number[], tx: [] as number[] });
+  const initialSpeedSamples = untrack(() => data.speedSamples).slice(-24);
+  let speedHistory = $state({
+    rx: initialSpeedSamples.map((sample) => sample.rxSpeedBps ?? 0),
+    tx: initialSpeedSamples.map((sample) => sample.txSpeedBps ?? 0),
+  });
   let lastSpeedStamp: string | null = null;
 
   const snapshot = $derived(snapshotSource.snapshot);
@@ -363,79 +362,6 @@
     </GlassPanel>
   </div>
 
-  <div class="mt-4 grid grid-cols-3 gap-3 max-[1240px]:grid-cols-2 max-[760px]:grid-cols-1">
-    <a
-      class="glass flex items-center gap-2.5 px-3 py-2.5 text-muted transition hover:border-border-strong hover:bg-brand/5 hover:text-fg"
-      href="/devices"
-    >
-      <Users size={16} class="flex-none text-brand" />
-      <span class="grid min-w-0 flex-1">
-        <strong class="text-[0.82rem] font-semibold">Devices</strong>
-        <small class="truncate text-[0.68rem] text-dim">Aliases, groups, presence history</small>
-      </span>
-      <ChevronRight size={14} class="flex-none text-dim" />
-    </a>
-    <a
-      class="glass flex items-center gap-2.5 px-3 py-2.5 text-muted transition hover:border-border-strong hover:bg-brand/5 hover:text-fg"
-      href="/traffic"
-    >
-      <ArrowDown size={16} class="flex-none text-brand" />
-      <span class="grid min-w-0 flex-1">
-        <strong class="text-[0.82rem] font-semibold">Traffic</strong>
-        <small class="truncate text-[0.68rem] text-dim">Traffic history and alerts</small>
-      </span>
-      <ChevronRight size={14} class="flex-none text-dim" />
-    </a>
-    <a
-      class="glass flex items-center gap-2.5 px-3 py-2.5 text-muted transition hover:border-border-strong hover:bg-brand/5 hover:text-fg"
-      href="/diagnostics"
-    >
-      <ShieldCheck size={16} class="flex-none text-brand" />
-      <span class="grid min-w-0 flex-1">
-        <strong class="text-[0.82rem] font-semibold">Diagnostics</strong>
-        <small class="truncate text-[0.68rem] text-dim">Connectivity and network checks</small>
-      </span>
-      <ChevronRight size={14} class="flex-none text-dim" />
-    </a>
-    <a
-      class="glass flex items-center gap-2.5 px-3 py-2.5 text-muted transition hover:border-border-strong hover:bg-brand/5 hover:text-fg"
-      href="/cellular"
-    >
-      <RadioTower size={16} class="flex-none text-brand" />
-      <span class="grid min-w-0 flex-1">
-        <strong class="text-[0.82rem] font-semibold">Cellular</strong>
-        <small class="truncate text-[0.68rem] text-dim">Serving cell and signal history</small>
-      </span>
-      <ChevronRight size={14} class="flex-none text-dim" />
-    </a>
-    <a
-      class="glass flex items-center gap-2.5 px-3 py-2.5 text-muted transition hover:border-border-strong hover:bg-brand/5 hover:text-fg"
-      href="/system"
-    >
-      <Cpu size={16} class="flex-none text-brand" />
-      <span class="grid min-w-0 flex-1">
-        <strong class="text-[0.82rem] font-semibold">System</strong>
-        <small class="truncate text-[0.68rem] text-dim">Firmware, event history and reboot</small>
-      </span>
-      <ChevronRight size={14} class="flex-none text-dim" />
-    </a>
-    <a
-      class="glass flex items-center gap-2.5 px-3 py-2.5 text-muted transition hover:border-border-strong hover:bg-brand/5 hover:text-fg"
-      href="/capabilities"
-    >
-      <ListChecks size={16} class="flex-none text-brand" />
-      <span class="grid min-w-0 flex-1">
-        <strong class="text-[0.82rem] font-semibold">Capabilities</strong>
-        <small class="truncate text-[0.68rem] text-dim">Feature availability and limits</small>
-      </span>
-      <ChevronRight size={14} class="flex-none text-dim" />
-    </a>
-  </div>
-
-  <PageFootnote>
-    <ShieldCheck size={14} />
-    Router credentials stay private.
-  </PageFootnote>
 {:else}
   <PageLoading label="Loading overview…" panels={4} />
 {/if}

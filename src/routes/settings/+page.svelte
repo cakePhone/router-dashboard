@@ -210,7 +210,7 @@
 
   <PageFootnote>
     <ShieldCheck size={14} />
-    Router credentials stay private. Changes are validated before reaching the router.
+    Changes are validated before reaching the router.
   </PageFootnote>
 {:else}
   <PageLoading label="Loading settings…" panels={4} />

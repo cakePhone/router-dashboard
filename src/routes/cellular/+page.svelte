@@ -385,7 +385,7 @@
 
   <PageFootnote>
     <ShieldCheck size={14} />
-    Router credentials stay private. Full LTE feature availability is listed on
+    Full LTE feature availability is listed on
     <a class="text-brand underline underline-offset-2" href="/capabilities">Capabilities</a>.
   </PageFootnote>
 {:else}

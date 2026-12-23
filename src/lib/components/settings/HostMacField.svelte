@@ -13,6 +13,7 @@
     label = 'MAC address',
     placeholder = 'AA:BB:CC:DD:EE:FF',
     required = true,
+    onValueChange,
   }: {
     hosts: Device[];
     value?: string;
@@ -22,6 +23,7 @@
     label?: string;
     placeholder?: string;
     required?: boolean;
+    onValueChange?: (value: string) => void;
   } = $props();
 
   let wrapper: HTMLDivElement | undefined = $state();
@@ -72,17 +74,22 @@
 
   function choose(host: Device) {
     query = host.mac.toUpperCase();
+    onValueChange?.(query);
     open = false;
     activeIndex = -1;
     if (fillIpId && host.ip && host.ip !== '0.0.0.0') {
       const ipInput = document.getElementById(fillIpId) as HTMLInputElement | null;
-      if (ipInput && !ipInput.disabled && !ipInput.readOnly) ipInput.value = host.ip;
+      if (ipInput && !ipInput.disabled && !ipInput.readOnly) {
+        ipInput.value = host.ip;
+        ipInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     }
     inputEl?.focus();
   }
 
   function onInput(event: Event) {
     query = (event.currentTarget as HTMLInputElement).value;
+    onValueChange?.(query);
     open = true;
     activeIndex = -1;
   }

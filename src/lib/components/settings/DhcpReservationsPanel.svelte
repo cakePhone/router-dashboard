@@ -4,15 +4,15 @@
   import Button from '../Button.svelte';
   import GlassPanel from '../GlassPanel.svelte';
   import HostMacField from './HostMacField.svelte';
-  import CheckboxField from '../ui/CheckboxField.svelte';
+  import Toggle from '../Toggle.svelte';
   import Field from '../ui/Field.svelte';
   import FormFooter from '../ui/FormFooter.svelte';
   import Input from '../ui/Input.svelte';
   import LoadingBlock from '../ui/LoadingBlock.svelte';
   import Note from '../ui/Note.svelte';
   import PanelHeader from '../ui/PanelHeader.svelte';
+  import DhcpReservationRow from './DhcpReservationRow.svelte';
   import type { Device, DhcpReservation } from '../../types';
-  import ConfirmButton from '../ui/ConfirmButton.svelte';
 
   let {
     reservations,
@@ -27,6 +27,8 @@
         .map((host) => host.mac.trim().toUpperCase()),
     ).size,
   );
+
+  let newEnabled = $state(true);
 </script>
 
 <GlassPanel padding="lg" class="relative z-[5] overflow-visible">
@@ -62,73 +64,12 @@
     {#if reservations.length > 0}
       <div class="mb-4 grid gap-[0.55rem]">
         {#each reservations as reservation, index (reservation.mac)}
-        <div class="grid gap-[0.55rem] rounded-[0.7rem] border border-border bg-surface-soft/55 px-3 py-[0.7rem]">
-          <form class="grid min-w-0 gap-[0.45rem]" method="POST" action="?/reservationSave" {@attach enhanceAction}>
-            <input type="hidden" name="originalMac" value={reservation.mac} />
-            {#if reservation.description}
-              <div class="flex items-center gap-2.5 text-[0.72rem] text-dim">
-                <span>{reservation.description}</span>
-              </div>
-            {/if}
-            <div
-              class="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto_auto] items-end gap-x-2.5 gap-y-2 max-[760px]:grid-cols-1"
-            >
-              <HostMacField
-                hosts={hosts}
-                value={reservation.mac}
-                name="mac"
-                id={`reservation-mac-${index}`}
-                fillIpId={`reservation-ip-${index}`}
-              />
-              <Field label="Reserved IP">
-                <Input
-                  class="font-mono"
-                  type="text"
-                  name="ip"
-                  id={`reservation-ip-${index}`}
-                  value={reservation.ip}
-                  required
-                  inputmode="decimal"
-                  placeholder="192.168.1.50"
-                  autocomplete="off"
-                />
-              </Field>
-              <CheckboxField
-                name="enabled"
-                value="1"
-                checked={reservation.enabled}
-                label="Enabled"
-                class="h-[38px] min-h-0 max-[760px]:h-auto"
-              />
-              <Button variant="soft" size="sm" type="submit">Save</Button>
-            </div>
-          </form>
-          <div class="flex flex-wrap items-center justify-end gap-[0.35rem]">
-            <form method="POST" action="?/reservationToggle" {@attach enhanceAction}>
-              <input type="hidden" name="mac" value={reservation.mac} />
-              <input type="hidden" name="enabled" value={reservation.enabled ? '0' : '1'} />
-              <Button variant="ghost" size="sm" type="submit">
-                {reservation.enabled ? 'Disable' : 'Enable'}
-              </Button>
-            </form>
-            <form method="POST" action="?/reservationDelete" {@attach enhanceAction}>
-              <input type="hidden" name="mac" value={reservation.mac} />
-              <ConfirmButton
-                variant="danger"
-                size="sm"
-                title="Delete reservation?"
-                message={`Delete reservation for ${reservation.mac}?`}
-                confirmLabel="Delete"
-              >
-                Delete
-              </ConfirmButton>
-            </form>
-          </div>
-        </div>
-      {/each}
-    </div>
-  {:else}
-    <p class="text-[0.72rem] text-dim">No static reservations configured.</p>
+          <DhcpReservationRow {reservation} {hosts} {index} />
+        {/each}
+      </div>
+    {:else}
+      <p class="text-[0.72rem] text-dim">No static reservations configured.</p>
+    {/if}
   {/if}
 
   {#key reservations.length}
@@ -155,13 +96,17 @@
             autocomplete="off"
           />
         </Field>
-        <CheckboxField
-          name="enabled"
-          value="1"
-          checked={true}
-          label="Enabled"
-          class="h-[38px] min-h-0 self-end max-[760px]:h-auto"
-        />
+        <div class="grid content-start gap-1.5">
+          <span class="font-mono text-[0.6875rem] uppercase tracking-[0.06em] text-dim">Enabled</span>
+          <div class="flex h-[38px] items-center">
+            <Toggle
+              bind:checked={newEnabled}
+              label="New reservation enabled"
+              type="button"
+            />
+            <input type="hidden" name="enabled" value={newEnabled ? '1' : '0'} />
+          </div>
+        </div>
       </div>
       <FormFooter>
         <span class="text-[0.72rem] text-dim">Reservations apply to the Default LAN bridge.</span>
@@ -169,5 +114,4 @@
       </FormFooter>
     </form>
   {/key}
-  {/if}
 </GlassPanel>

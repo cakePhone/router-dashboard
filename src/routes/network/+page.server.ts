@@ -221,24 +221,4 @@ export const actions: Actions = {
 			return fail(400, { error: toApiError(error), action: 'reservationDelete' });
 		}
 	},
-
-	reservationToggle: async ({ request }) => {
-		const form = await request.formData();
-		const mac = normalizeMac(formString(form, 'mac'));
-		if (!isValidMac(mac)) {
-			return fail(400, {
-				error: { code: 'unsupported', message: 'Invalid reservation MAC address.' },
-				action: 'reservationToggle',
-			});
-		}
-		try {
-			const client = getRouterClient();
-			await client.setDhcpReservationEnabled(mac, checked(form, 'enabled'));
-			const reservations = await client.getDhcpReservations();
-			publishState(REALTIME_TOPICS.networkReservations, reservations);
-			return { success: 'DHCP reservation updated.', action: 'reservationToggle' };
-		} catch (error) {
-			return fail(400, { error: toApiError(error), action: 'reservationToggle' });
-		}
-	},
 };

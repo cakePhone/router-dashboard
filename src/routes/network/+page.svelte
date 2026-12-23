@@ -1,8 +1,5 @@
 <script lang="ts">
   import { refreshAll } from '$app/navigation';
-  import Globe from 'lucide-svelte/icons/globe';
-  import RouterIcon from 'lucide-svelte/icons/router';
-  import Users from 'lucide-svelte/icons/users';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
@@ -15,7 +12,6 @@
   import DetailRow from '../../lib/components/ui/DetailRow.svelte';
   import EmptyState from '../../lib/components/ui/EmptyState.svelte';
   import LoadingBlock from '../../lib/components/ui/LoadingBlock.svelte';
-  import Note from '../../lib/components/ui/Note.svelte';
   import PanelHeader from '../../lib/components/ui/PanelHeader.svelte';
   import DdnsPanel from '../../lib/components/network/DdnsPanel.svelte';
   import LanIpPanel from '../../lib/components/network/LanIpPanel.svelte';
@@ -92,7 +88,6 @@
   const wan = $derived(snapshot?.wan ?? null);
   const lan = $derived(snapshot?.lan ?? null);
   const devices = $derived(snapshot?.devices ?? []);
-  const cell = $derived(snapshot?.servingCell ?? null);
 
   const conflicts = $derived.by(() => {
     const byIp = new Map<string, { macs: Set<string>; sources: Set<string> }>();
@@ -111,12 +106,6 @@
       .map(([ip, entry]) => ({ ip, macs: [...entry.macs], sources: [...entry.sources] }));
   });
 
-  const wired = $derived(devices.filter((device) => device.connection === 'wired').length);
-  const wifi = $derived(
-    devices.filter(
-      (device) => device.connection === 'host-2g' || device.connection === 'host-5g',
-    ).length,
-  );
   const guest = $derived(
     devices.filter(
       (device) => device.connection === 'guest-2g' || device.connection === 'guest-5g',
@@ -158,33 +147,6 @@
   {/if}
 
   <div class="grid gap-4">
-    <GlassPanel padding="lg">
-      <div class="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3 max-md:grid-cols-1">
-        <div class="grid justify-items-center gap-1 text-center">
-          <span class="grid size-10 place-items-center rounded-xl border border-brand/25 bg-brand/10 text-brand"><Globe size={22} /></span>
-          <span class="font-mono text-[0.6rem] uppercase tracking-[0.08em] text-dim">Internet</span>
-          <strong class="text-[0.88rem]">{snapshot.lte.networkTypeLabel}</strong>
-          <small class="text-[0.68rem] text-dim">
-            {snapshot.lte.isp || 'Cellular'}{cell?.band ? ` · B${cell.band}` : ''}
-          </small>
-        </div>
-        <div class="h-px bg-gradient-to-r from-transparent via-border to-transparent max-md:hidden" aria-hidden="true"></div>
-        <div class="grid justify-items-center gap-1 text-center">
-          <span class="grid size-10 place-items-center rounded-xl border border-border bg-surface-soft text-fg"><RouterIcon size={22} /></span>
-          <span class="font-mono text-[0.6rem] uppercase tracking-[0.08em] text-dim">Router</span>
-          <strong class="text-[0.88rem]">{snapshot.firmware.model}</strong>
-          <small class="font-mono text-[0.68rem] text-dim">{snapshot.wan.ipv4 ?? '-'}</small>
-        </div>
-        <div class="h-px bg-gradient-to-r from-transparent via-border to-transparent max-md:hidden" aria-hidden="true"></div>
-        <div class="grid justify-items-center gap-1 text-center">
-          <span class="grid size-10 place-items-center rounded-xl border border-brand/25 bg-brand/10 text-brand"><Users size={22} /></span>
-          <span class="font-mono text-[0.6rem] uppercase tracking-[0.08em] text-dim">Clients</span>
-          <strong class="text-[0.88rem]">{snapshot.devices.length}</strong>
-          <small class="text-[0.68rem] text-dim">{wired} wired · {wifi + guest} Wi-Fi</small>
-        </div>
-      </div>
-    </GlassPanel>
-
     <div class="grid gap-4 lg:grid-cols-2">
       <GlassPanel padding="lg">
         <PanelHeader eyebrow="WAN" title="WAN connection">
@@ -207,10 +169,6 @@
             )}
           </DetailRow>
         </DetailList>
-        <Note class="mt-3">
-          Cellular registration, serving cell and signal history are on
-          <a href="/cellular">Cellular</a>.
-        </Note>
       </GlassPanel>
 
       <GlassPanel padding="lg">
@@ -232,11 +190,6 @@
           <DetailRow label="Clients" value={snapshot.devices.length} />
           <DetailRow label="Guest clients" value={guest} />
         </DetailList>
-        <Note class="mt-3">
-          DHCP pool, lease time, gateway, DNS and domain are configured in
-          <a href="/settings">Settings</a>. Connected device identities are on
-          <a href="/devices">Devices</a>.
-        </Note>
       </GlassPanel>
     </div>
 
@@ -261,7 +214,6 @@
       {:else}
         <EmptyState title="IPv6 status is unavailable." />
       {/if}
-      <Note class="mt-3">IPv6 status is read-only.</Note>
     </GlassPanel>
 
     <div class="grid gap-4 lg:grid-cols-2">
@@ -304,10 +256,6 @@
           </table>
         </div>
       {/if}
-      <Note class="mt-3">
-        IP conflicts are detected by comparing active clients with DHCP leases and static
-        reservations. Manage static reservations below.
-      </Note>
     </GlassPanel>
 
     <DhcpReservationsPanel

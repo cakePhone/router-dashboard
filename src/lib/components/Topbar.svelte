@@ -2,17 +2,10 @@
   import RouterIcon from 'lucide-svelte/icons/router';
   import type { RouterMode } from '../types';
   import Badge from './Badge.svelte';
-  import { liveStore } from '../live.svelte';
 
   let { section, mode }: { section: string; mode: RouterMode } = $props();
   const modeLabel = $derived(mode === 'mock' ? 'Demo data' : 'Setup needed');
   const modeTone = $derived(mode === 'mock' ? 'violet' : 'warn');
-  const connectionLabel = $derived(
-    liveStore.connected ? 'Live' : liveStore.error ? 'Unavailable' : 'Connecting',
-  );
-  const connectionTone = $derived(
-    liveStore.connected ? 'success' : liveStore.error ? 'warn' : 'neutral',
-  );
 </script>
 
 <header class="glass glass-strong sticky top-3 z-20 mx-4 mt-3 rounded-lg max-[980px]:top-2 max-[980px]:mx-2 max-[980px]:mt-2">
@@ -32,14 +25,10 @@
       </div>
     </div>
 
-    <div class="flex shrink-0 items-center gap-1.5">
-      {#if mode !== 'live'}
+    {#if mode !== 'live'}
+      <div class="flex shrink-0 items-center gap-1.5">
         <Badge tone={modeTone} dot>{modeLabel}</Badge>
-      {:else}
-        <span role="status" aria-live="polite">
-          <Badge tone={connectionTone} dot>{connectionLabel}</Badge>
-        </span>
-      {/if}
-    </div>
+      </div>
+    {/if}
   </div>
 </header>

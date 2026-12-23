@@ -1,14 +1,8 @@
 <script lang="ts">
   import { page } from '$app/state';
   import RouterIcon from 'lucide-svelte/icons/router';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
   import { NAV_SECTIONS, isActivePath } from '../navigation';
-  import type { RouterMode } from '../types';
   import { cn } from '../utils/cn';
-
-  let { mode, routerHost }: { mode: RouterMode; routerHost: string } = $props();
-  const modeLabel = $derived(mode === 'mock' ? 'Demo' : 'Setup');
-  const modeTone = $derived(mode === 'mock' ? 'violet' : 'warn');
 </script>
 
 <aside
@@ -50,29 +44,5 @@
         </div>
       {/each}
     </nav>
-
-    <div class="mt-auto grid gap-2">
-      <div
-        class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-border bg-white/5 p-2.5"
-      >
-        <span class="grid size-7 place-items-center rounded text-brand">
-          <Sparkles size={16} />
-        </span>
-        <span class="grid min-w-0 gap-0.5">
-          <span class="font-mono text-[0.5625rem] uppercase tracking-[0.06em] text-dim">Router</span>
-          <strong class="truncate font-mono text-xs">{routerHost}</strong>
-        </span>
-        {#if mode !== 'live'}
-          <span
-            class={cn(
-              'inline-flex items-center gap-1.5 whitespace-nowrap font-mono text-[0.6875rem] uppercase tracking-[0.06em]',
-              modeTone === 'violet' ? 'text-dim' : 'text-warn',
-            )}
-          >
-            <span class="size-1 rounded-full bg-current"></span>{modeLabel}
-          </span>
-        {/if}
-      </div>
-    </div>
   </div>
 </aside>

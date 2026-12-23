@@ -3,14 +3,14 @@
   import { cn } from '../utils/cn';
 
   let {
-    checked,
+    checked = $bindable(false),
     label,
     disabled = false,
     type = 'submit',
     onclick,
     class: className = '',
   }: {
-    checked: boolean;
+    checked?: boolean;
     label: string;
     disabled?: boolean;
     type?: 'button' | 'submit';
@@ -20,7 +20,7 @@
 </script>
 
 <Switch.Root
-  {checked}
+  bind:checked
   {disabled}
   {type}
   {onclick}

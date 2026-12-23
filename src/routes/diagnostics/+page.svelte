@@ -713,6 +713,6 @@
 
   <PageFootnote>
     <ShieldCheck size={14} />
-    Router credentials stay private. Simulated demo results are always labeled.
+    Simulated demo results are always labeled.
   </PageFootnote>
 </div>

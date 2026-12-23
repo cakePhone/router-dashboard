@@ -4,7 +4,6 @@
   import Activity from 'lucide-svelte/icons/activity';
   import Power from 'lucide-svelte/icons/power';
   import RouterIcon from 'lucide-svelte/icons/router';
-  import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
@@ -17,7 +16,6 @@
   import EmptyState from '../../lib/components/ui/EmptyState.svelte';
   import LoadingBlock from '../../lib/components/ui/LoadingBlock.svelte';
   import Note from '../../lib/components/ui/Note.svelte';
-  import PageFootnote from '../../lib/components/ui/PageFootnote.svelte';
   import PanelHeader from '../../lib/components/ui/PanelHeader.svelte';
   import ConfirmButton from '../../lib/components/ui/ConfirmButton.svelte';
   import SystemLedPanel from '../../lib/components/system/SystemLedPanel.svelte';
@@ -311,10 +309,6 @@
     </GlassPanel>
   </div>
 
-  <PageFootnote>
-    <ShieldCheck size={14} />
-    Router credentials stay private.
-  </PageFootnote>
 {:else}
   <PageLoading label="Loading system details…" panels={4} />
 {/if}

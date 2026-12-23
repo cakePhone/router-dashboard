@@ -47,7 +47,7 @@
   style:--wallpaper-color={data.background?.color ?? '#000000'}
 >
   <Background image={data.background} />
-  <Sidebar mode={data.app.mode} routerHost={data.app.routerHost} />
+  <Sidebar />
   <div class="relative z-[1] flex min-w-0 flex-col">
     <Topbar {section} mode={data.app.mode} />
     <main id="main" class="mx-auto w-full max-w-[1480px] flex-1 p-[clamp(1rem,2.4vw,2.25rem)]">

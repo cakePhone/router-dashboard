@@ -1,13 +1,12 @@
 <script lang="ts">
+  import { refreshAll } from '$app/navigation';
   import { enhanceAction } from '../../lib/attachments';
   import Activity from 'lucide-svelte/icons/activity';
   import Power from 'lucide-svelte/icons/power';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import RouterIcon from 'lucide-svelte/icons/router';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
-  import Button from '../../lib/components/Button.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
   import GlassPanel from '../../lib/components/GlassPanel.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
@@ -24,26 +23,91 @@
   import SystemLedPanel from '../../lib/components/system/SystemLedPanel.svelte';
   import SystemLogPanel from '../../lib/components/system/SystemLogPanel.svelte';
   import SystemManagementPanel from '../../lib/components/system/SystemManagementPanel.svelte';
+  import type {
+    SystemLedState,
+    SystemLogState,
+    SystemManagementState,
+  } from '../../lib/components/system/types';
   import { formatDateTime } from '../../lib/format';
-  import { PromiseResource } from '../../lib/promise-resource.svelte';
-  import type { ApiError, Result, RouterSnapshot } from '../../lib/types';
-  import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
-  import { useActionToast } from '../../lib/action-feedback.svelte';
+  import { liveStore } from '../../lib/live.svelte';
+  import { createTopicResource } from '../../lib/realtime.svelte';
+  import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
   import { createSnapshotResource } from '../../lib/snapshot-resource.svelte';
+  import type { ApiError, RouterEvent } from '../../lib/types';
+  import type { PageProps } from './$types';
+  import { SYSTEM_TOPICS } from './topics';
+  import { useActionToast } from '../../lib/action-feedback.svelte';
 
   let { data, form }: PageProps = $props();
 
   type ActionData = { success?: string; error?: ApiError; action?: string };
 
+  const MAX_EVENTS = 80;
 
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
+  function mergeEvents(incoming: RouterEvent[], existing: RouterEvent[]): RouterEvent[] {
+    const merged = new Map<string, RouterEvent>();
+    for (const event of incoming) merged.set(event.id, event);
+    for (const event of existing) {
+      if (!merged.has(event.id)) merged.set(event.id, event);
+    }
+    return [...merged.values()].sort((a, b) => b.at - a.at).slice(0, MAX_EVENTS);
+  }
 
   const snapshotSource = createSnapshotResource(() => data.snapshot);
   const dataError = $derived(snapshotSource.dataError);
 
   const snapshot = $derived(snapshotSource.snapshot);
+
+  const ledSource = createTopicResource<SystemLedState>(
+    SYSTEM_TOPICS.led,
+    () => data.systemExtra.then((extra) => extra.led),
+  );
+  const managementSource = createTopicResource<SystemManagementState>(
+    SYSTEM_TOPICS.management,
+    () => data.systemExtra.then((extra) => extra.management),
+  );
+  const logSource = createTopicResource<SystemLogState>(
+    SYSTEM_TOPICS.logs,
+    () => data.systemExtra.then((extra) => extra.logs),
+  );
+  const led = $derived(ledSource.value);
+  const management = $derived(managementSource.value);
+  const logs = $derived(logSource.value);
+  const extraError = $derived(ledSource.error ?? managementSource.error ?? logSource.error);
+
+  let events = $state.raw<RouterEvent[] | null>(null);
+  let eventsError = $state<unknown>(null);
+  let eventsRequest = 0;
+
+  $effect(() => {
+    const initial = data.events;
+    const request = ++eventsRequest;
+    eventsError = null;
+    Promise.resolve(initial).then(
+      (loaded) => {
+        if (request !== eventsRequest) return;
+        events = mergeEvents(loaded, events ?? []);
+        eventsError = null;
+      },
+      (error) => {
+        if (request !== eventsRequest) return;
+        eventsError = error;
+      },
+    );
+  });
+
+  $effect(() =>
+    liveStore.onTopic<RouterEvent>(REALTIME_TOPICS.telemetryEvent, (event) => {
+      if (!event || typeof event.id !== 'string') return;
+      events = mergeEvents([event], events ?? []);
+    }),
+  );
+
+  $effect(() =>
+    liveStore.onReconnect(() => {
+      void refreshAll();
+    }),
+  );
 
   function severityTone(severity: 'info' | 'warn' | 'danger'): 'neutral' | 'warn' | 'danger' {
     if (severity === 'danger') return 'danger';
@@ -56,8 +120,6 @@
   }
 
   useActionToast(() => form as ActionData | null);
-
-  const refresh = refresher.refresh;
 </script>
 
 <svelte:head>
@@ -75,16 +137,10 @@
     {/if}
     <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={snapshot?.fetchedAt} /></span>
   {/snippet}
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
 {#if dataError && !snapshot}
-  <ErrorState error={dataError} onRetry={refresh} />
+  <ErrorState error={dataError} onRetry={() => { void refreshAll(); }} />
 {:else if snapshot}
   {#if snapshot.warnings.length}
     <Banner tone="warn">{snapshot.warnings.join(' ')}</Banner>
@@ -112,78 +168,119 @@
       </DetailList>
     </GlassPanel>
 
-    {#await data.systemExtra}
-      <GlassPanel padding="lg">
-        <PanelHeader eyebrow="System" title="Router administration">
-          {#snippet icon()}<Activity size={18} />{/snippet}
-        </PanelHeader>
-        <LoadingBlock class="min-h-40" />
-      </GlassPanel>
-    {:then extra}
-      <SystemLedPanel led={extra.led} />
-      <SystemManagementPanel management={extra.management} />
-      <SystemLogPanel logs={extra.logs} />
-    {:catch error}
-      <GlassPanel padding="lg">
-        <Note>
-          Could not load router administration settings.
-          {error instanceof Error ? error.message : ''}
-        </Note>
-      </GlassPanel>
-    {/await}
+    {#if led === null && management === null && logs === null}
+      {#if extraError}
+        <GlassPanel padding="lg">
+          <Note>
+            Could not load router administration settings.
+            {extraError instanceof Error ? extraError.message : ''}
+          </Note>
+        </GlassPanel>
+      {:else}
+        <GlassPanel padding="lg">
+          <PanelHeader eyebrow="System" title="Router administration">
+            {#snippet icon()}<Activity size={18} />{/snippet}
+          </PanelHeader>
+          <LoadingBlock class="min-h-40" />
+        </GlassPanel>
+      {/if}
+    {:else}
+      {#if led}
+        <SystemLedPanel {led} />
+      {:else if ledSource.error}
+        <GlassPanel padding="lg">
+          <Note>
+            Could not load LED settings.
+            {ledSource.error instanceof Error ? ledSource.error.message : ''}
+          </Note>
+        </GlassPanel>
+      {:else}
+        <GlassPanel padding="lg">
+          <LoadingBlock class="min-h-40" />
+        </GlassPanel>
+      {/if}
+
+      {#if management}
+        <SystemManagementPanel {management} />
+      {:else if managementSource.error}
+        <GlassPanel padding="lg">
+          <Note>
+            Could not load management settings.
+            {managementSource.error instanceof Error ? managementSource.error.message : ''}
+          </Note>
+        </GlassPanel>
+      {:else}
+        <GlassPanel padding="lg">
+          <LoadingBlock class="min-h-40" />
+        </GlassPanel>
+      {/if}
+
+      {#if logs}
+        <SystemLogPanel {logs} />
+      {:else if logSource.error}
+        <GlassPanel padding="lg">
+          <Note>
+            Could not load system log settings.
+            {logSource.error instanceof Error ? logSource.error.message : ''}
+          </Note>
+        </GlassPanel>
+      {:else}
+        <GlassPanel padding="lg">
+          <LoadingBlock class="min-h-40" />
+        </GlassPanel>
+      {/if}
+    {/if}
 
     <GlassPanel padding="lg">
       <PanelHeader eyebrow="Activity" title="Event history">
         {#snippet actions()}
-          {#await data.events}
-            <span class="h-3 w-16 animate-pulse rounded bg-white/10" aria-hidden="true"></span>
-          {:then events}
+          {#if events !== null}
             <Badge tone="neutral">{events.length} events</Badge>
-          {:catch}
+          {:else if eventsError}
             <Badge tone="danger">Unavailable</Badge>
-          {/await}
+          {:else}
+            <span class="h-3 w-16 animate-pulse rounded bg-white/10" aria-hidden="true"></span>
+          {/if}
         {/snippet}
         {#snippet icon()}<Activity size={18} />{/snippet}
       </PanelHeader>
 
       <Note class="mb-3">Recent connection, action, alert and diagnostic events.</Note>
 
-      {#await data.events}
-        <div class="grid max-h-[480px] gap-1.5 overflow-y-auto pr-1" aria-busy="true">
-          {#each [0, 1, 2] as item (item)}
-            <LoadingBlock class="min-h-16" />
-          {/each}
-        </div>
-      {:then events}
+      {#if events !== null}
         {#if events.length === 0}
           <EmptyState title="No events recorded yet." />
         {:else}
           <div class="grid max-h-[480px] gap-1.5 overflow-y-auto pr-1">
             {#each events as event (event.id)}
-              {#if true}
-                <div class="grid gap-1 border-b border-border/60 py-2.5 last:border-b-0">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <Badge tone={severityTone(event.severity)} dot>{event.severity}</Badge>
-                      <span class="font-mono text-[0.68rem] text-dim">{event.type}</span>
-                    </div>
-                    <span class="text-[0.68rem] text-dim">
-                      <RelativeTime iso={isoFromMs(event.at)} />
-                      <span class="hidden sm:inline"> · <time datetime={isoFromMs(event.at)}>{formatDateTime(isoFromMs(event.at))}</time></span>
-                    </span>
+              <div class="grid gap-1 border-b border-border/60 py-2.5 last:border-b-0">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Badge tone={severityTone(event.severity)} dot>{event.severity}</Badge>
+                    <span class="font-mono text-[0.68rem] text-dim">{event.type}</span>
                   </div>
-                  <strong class="text-[0.82rem] font-semibold">{event.title}</strong>
-                  {#if event.detail}
-                    <p class="text-[0.74rem] leading-relaxed text-dim">{event.detail}</p>
-                  {/if}
+                  <span class="text-[0.68rem] text-dim">
+                    <RelativeTime iso={isoFromMs(event.at)} />
+                    <span class="hidden sm:inline"> · <time datetime={isoFromMs(event.at)}>{formatDateTime(isoFromMs(event.at))}</time></span>
+                  </span>
                 </div>
-              {/if}
+                <strong class="text-[0.82rem] font-semibold">{event.title}</strong>
+                {#if event.detail}
+                  <p class="text-[0.74rem] leading-relaxed text-dim">{event.detail}</p>
+                {/if}
+              </div>
             {/each}
           </div>
         {/if}
-      {:catch}
+      {:else if eventsError}
         <Note>Could not load event history.</Note>
-      {/await}
+      {:else}
+        <div class="grid max-h-[480px] gap-1.5 overflow-y-auto pr-1" aria-busy="true">
+          {#each [0, 1, 2] as item (item)}
+            <LoadingBlock class="min-h-16" />
+          {/each}
+        </div>
+      {/if}
     </GlassPanel>
 
     <GlassPanel padding="lg" class="border-danger/30 bg-danger/5">

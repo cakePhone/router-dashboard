@@ -1,4 +1,5 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
+import { ensureRealtimeBridge } from './lib/server/realtime/bridge';
 import { ensureTelemetryCollector } from './lib/server/telemetry/collector';
 
 // The dashboard is local-only and uses SvelteKit's inline hydration script. A
@@ -8,6 +9,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Start the background telemetry sampler lazily on the first request so
 	// imports during builds and tests never start timers.
 	ensureTelemetryCollector();
+	ensureRealtimeBridge();
 
 	const response = await resolve(event);
 

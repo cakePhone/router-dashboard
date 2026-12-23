@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { refreshAll } from '$app/navigation';
+  import { untrack } from 'svelte';
   import { enhanceAction, enhanceAttachment } from '../../lib/attachments';
   import CheckCheck from 'lucide-svelte/icons/check-check';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
@@ -7,7 +9,6 @@
   import Inbox from 'lucide-svelte/icons/inbox';
   import Pencil from 'lucide-svelte/icons/pencil';
   import Phone from 'lucide-svelte/icons/phone';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import Send from 'lucide-svelte/icons/send';
   import Signal from 'lucide-svelte/icons/signal';
   import Trash2 from 'lucide-svelte/icons/trash-2';
@@ -38,13 +39,14 @@
     SmsConfig,
     SmsPageData,
   } from '../../lib/components/sms/types';
+  import { useActionToast } from '../../lib/action-feedback.svelte';
   import { formatDateTime } from '../../lib/format';
   import { liveStore } from '../../lib/live.svelte';
   import { PromiseResource } from '../../lib/promise-resource.svelte';
-  import { pushToast } from '../../lib/toasts.svelte';
-  import type { ApiError, Result, RouterSnapshot } from '../../lib/types';
+  import { createTopicResource } from '../../lib/realtime.svelte';
+  import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
+  import type { ApiError, Result, RouterSnapshot, SmsMessage } from '../../lib/types';
   import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
 
   let { data, form }: PageProps = $props();
 
@@ -70,8 +72,6 @@
   let sending = $state(false);
   let ussdPending = $state(false);
   let ussdResponse = $state<string | null>(null);
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
   let handledForm: ActionData | null = null;
 
   const enhanceSend = enhanceAttachment(() => {
@@ -90,12 +90,69 @@
     };
   });
 
-  const messagesResource = new PromiseResource<Awaited<PageProps['data']['messages']>>();
-  $effect(() => messagesResource.track(data.messages));
+  function messageKey(message: SmsMessage): string {
+    return `${message.from}\u0000${message.receivedAt}\u0000${message.content}`;
+  }
+
+  function dedupeMessages(items: SmsMessage[]): SmsMessage[] {
+    const seen = new Set<string>();
+    const unique: SmsMessage[] = [];
+    for (const message of items) {
+      const key = messageKey(message);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(message);
+    }
+    return unique.length === items.length ? items : unique;
+  }
+
+  function mergeMessages(base: SmsMessage[], incoming: SmsMessage[]): SmsMessage[] {
+    const seen = new Set(base.map(messageKey));
+    const additions: SmsMessage[] = [];
+    for (const message of incoming) {
+      const key = messageKey(message);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      additions.push(message);
+    }
+    if (additions.length === 0) return base;
+    return [...additions, ...base];
+  }
+
+  const messagesResource = createTopicResource<SmsMessage[]>(
+    REALTIME_TOPICS.smsMessages,
+    () => data.messages.then((result) => result.messages),
+  );
+  const messagesLoad = new PromiseResource<Awaited<PageProps['data']['messages']>>();
+  $effect(() => messagesLoad.track(data.messages));
+  const messagesLoadResult = $derived(messagesLoad.value);
   const messagesResult = $derived(messagesResource.value);
-  const messages = $derived(messagesResult?.messages ?? []);
+
+  const serverSnapshot = new PromiseResource<Result<RouterSnapshot>>();
+  $effect(() => serverSnapshot.track(data.snapshot));
+  const snapshotResult = $derived(serverSnapshot.value);
+  const snapshot = $derived(
+    liveStore.snapshot ?? (snapshotResult?.ok ? snapshotResult.data : null),
+  );
+
+  let inboxMessages = $state<SmsMessage[] | null>(null);
+  $effect(() => {
+    if (messagesResult !== null) inboxMessages = dedupeMessages(messagesResult);
+  });
+  const inboxReady = $derived(inboxMessages !== null);
+  let lastSnapshotMessages: SmsMessage[] | null = null;
+  $effect(() => {
+    const latest = snapshot?.sms?.latest;
+    if (!latest || latest.length === 0 || !inboxReady) return;
+    if (latest === lastSnapshotMessages) return;
+    const current = untrack(() => inboxMessages);
+    if (current === null) return;
+    lastSnapshotMessages = latest;
+    const merged = mergeMessages(current, latest);
+    if (merged !== current) inboxMessages = merged;
+  });
+  const messages = $derived(inboxMessages ?? []);
   const messagesError = $derived.by((): ApiError | null => {
-    if (messagesResult?.error) return messagesResult.error;
     if (messagesResource.error) {
       return {
         code: 'network',
@@ -105,23 +162,20 @@
             : 'Could not load messages.',
       };
     }
+    if (messages.length > 0) return null;
+    if (messagesLoadResult?.error) return messagesLoadResult.error;
     return null;
   });
   const unread = $derived(messages.filter((message) => message.unread).length);
-
-  const serverSnapshot = new PromiseResource<Result<RouterSnapshot>>();
-  $effect(() => serverSnapshot.track(data.snapshot));
-  const snapshotResult = $derived(serverSnapshot.value);
-  const snapshot = $derived(
-    liveStore.snapshot ?? (snapshotResult?.ok ? snapshotResult.data : null),
-  );
 
   const folder = $derived.by((): Folder =>
     data.folder === 'sent' || data.folder === 'drafts' ? data.folder : 'inbox',
   );
 
-  const sentResource = new PromiseResource<SentLoad>();
-  $effect(() => sentResource.track(data.sent));
+  const sentResource = createTopicResource<SentLoad>(
+    REALTIME_TOPICS.smsSent,
+    () => data.sent as Promise<SentLoad>,
+  );
   const sentResult = $derived(sentResource.value);
   const sentItems = $derived(sentResult?.items ?? []);
   const sentTotal = $derived(sentResult?.total ?? 0);
@@ -142,8 +196,10 @@
   });
   const sentLoading = $derived(sentResource.loading && sentResult === null);
 
-  const draftsResource = new PromiseResource<DraftLoad>();
-  $effect(() => draftsResource.track(data.drafts));
+  const draftsResource = createTopicResource<DraftLoad>(
+    REALTIME_TOPICS.smsDrafts,
+    () => data.drafts as Promise<DraftLoad>,
+  );
   const draftsResult = $derived(draftsResource.value);
   const draftItems = $derived(draftsResult?.items ?? []);
   const draftTotal = $derived(draftsResult?.total ?? 0);
@@ -164,12 +220,15 @@
   });
   const draftsLoading = $derived(draftsResource.loading && draftsResult === null);
 
-  const settingsResource = new PromiseResource<SettingsLoad>();
-  $effect(() => settingsResource.track(data.settings));
-  const settingsResult = $derived(settingsResource.value);
-  const smsSettings = $derived(settingsResult?.settings ?? null);
+  const settingsResource = createTopicResource<SmsConfig | null>(
+    REALTIME_TOPICS.smsSettings,
+    () => data.settings.then((result) => result.settings),
+  );
+  const settingsLoad = new PromiseResource<SettingsLoad>();
+  $effect(() => settingsLoad.track(data.settings));
+  const settingsLoadResult = $derived(settingsLoad.value);
+  const smsSettings = $derived(settingsResource.value);
   const settingsError = $derived.by((): ApiError | null => {
-    if (settingsResult?.error) return settingsResult.error;
     if (settingsResource.error) {
       return {
         code: 'network',
@@ -179,9 +238,11 @@
             : 'Could not load SMS settings.',
       };
     }
+    if (smsSettings !== null) return null;
+    if (settingsLoadResult?.error) return settingsLoadResult.error;
     return null;
   });
-  const settingsLoading = $derived(settingsResource.loading && settingsResult === null);
+  const settingsLoading = $derived(settingsResource.loading && smsSettings === null);
 
   const charCount = $derived(draft.length);
   const gsm7 =
@@ -206,12 +267,12 @@
     });
   });
 
+  useActionToast(() => form as ActionData | null);
+
   $effect(() => {
     const action = form as ActionData | null;
     if (!action || action === handledForm) return;
     handledForm = action;
-    if (action.success) pushToast('success', action.success);
-    if (action.error) pushToast('error', action.error.message, action.error.hint);
     if (action.ussd) ussdResponse = action.ussd;
     if (
       action.success &&
@@ -262,8 +323,6 @@
     draft = '';
   }
 
-  const refresh = refresher.refresh;
-
   const pagerButton =
     'inline-flex items-center gap-1 rounded-[0.55rem] border border-border bg-surface-soft/55 px-2.5 py-1.5 text-[0.74rem] text-muted transition hover:border-brand/35 hover:text-fg';
   const chipClass =
@@ -286,19 +345,12 @@
       <Badge tone="violet">Demo data</Badge>
     {/if}
   {/snippet}
-
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
 {#if messagesResource.loading && !messagesResult}
   <PageLoading label="Loading messages…" panels={3} />
 {:else if messagesError && messages.length === 0}
-  <ErrorState error={messagesError} onRetry={refresh} />
+  <ErrorState error={messagesError} onRetry={() => { void refreshAll(); }} />
 {:else}
   {#if messagesError}
     <Banner tone="danger">
@@ -449,10 +501,6 @@
           <span class="text-[0.76rem] text-dim">
             Page {sentPage} of {sentTotalPages} · {sentTotal} total
           </span>
-          <Button variant="ghost" size="sm" onclick={refresh} loading={refreshing}>
-            {#if !refreshing}<RefreshCw size={14} />{/if}
-            Refresh
-          </Button>
         </div>
 
         {#if sentError}
@@ -464,7 +512,7 @@
 
         {#if sentLoading}
           <EmptyState description="Loading sent messages…">
-            {#snippet icon()}<RefreshCw size={28} />{/snippet}
+            {#snippet icon()}<Send size={28} />{/snippet}
           </EmptyState>
         {:else if sentItems.length === 0}
           <EmptyState
@@ -542,10 +590,6 @@
           <span class="text-[0.76rem] text-dim">
             Page {draftPage} of {draftTotalPages} · {draftTotal} total
           </span>
-          <Button variant="ghost" size="sm" onclick={refresh} loading={refreshing}>
-            {#if !refreshing}<RefreshCw size={14} />{/if}
-            Refresh
-          </Button>
         </div>
 
         {#if draftsError}
@@ -557,7 +601,7 @@
 
         {#if draftsLoading}
           <EmptyState description="Loading drafts…">
-            {#snippet icon()}<RefreshCw size={28} />{/snippet}
+            {#snippet icon()}<FileText size={28} />{/snippet}
           </EmptyState>
         {:else if draftItems.length === 0}
           <EmptyState
@@ -689,6 +733,7 @@
             </div>
             <input type="hidden" name="draftStack" value={editingDraft.stack ?? ''} />
             <input type="hidden" name="draftId" value={editingDraft.id} />
+            <input type="hidden" name="draftPage" value={editingDraft.page} />
           {/if}
 
           <Field label="Phone number">

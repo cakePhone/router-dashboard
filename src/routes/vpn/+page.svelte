@@ -1,8 +1,7 @@
 <script lang="ts">
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
+  import { refreshAll } from '$app/navigation';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
-  import Button from '../../lib/components/Button.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
   import PageLoading from '../../lib/components/PageLoading.svelte';
@@ -11,38 +10,50 @@
   import OpenVpnServerPanel from '../../lib/components/vpn/OpenVpnServerPanel.svelte';
   import VpnClientPanel from '../../lib/components/vpn/VpnClientPanel.svelte';
   import VpnDevicesPanel from '../../lib/components/vpn/VpnDevicesPanel.svelte';
-  import { PromiseResource } from '../../lib/promise-resource.svelte';
+  import { liveStore } from '../../lib/live.svelte';
+  import { createTopicResource } from '../../lib/realtime.svelte';
+  import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
   import type { ApiError } from '../../lib/types';
+  import type { VpnData } from '../../lib/server/features/vpn';
   import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
   import { useActionToast } from '../../lib/action-feedback.svelte';
 
   let { data, form }: PageProps = $props();
 
   type ActionData = { success?: string; error?: ApiError; action?: string };
 
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
-
   useActionToast(() => form as ActionData | null);
 
-  const vpnResource = new PromiseResource<Awaited<PageProps['data']['vpn']>>();
-  $effect(() => vpnResource.track(data.vpn));
-  const vpnResult = $derived(vpnResource.value);
-  const vpn = $derived(vpnResult?.data ?? null);
+  const vpnResource = createTopicResource<VpnData>(REALTIME_TOPICS.vpnData, () =>
+    data.vpn.then((result) => {
+      if (result.error) throw result.error;
+      if (!result.data) {
+        const error: ApiError = { code: 'network', message: 'VPN data unavailable.' };
+        throw error;
+      }
+      return result.data;
+    }),
+  );
+  const vpn = $derived(vpnResource.value);
   const vpnError = $derived.by((): ApiError | null => {
-    if (vpnResult?.error) return vpnResult.error;
-    if (vpnResource.error) {
-      return {
-        code: 'network',
-        message:
-          vpnResource.error instanceof Error ? vpnResource.error.message : 'VPN data unavailable.',
-      };
+    const error = vpnResource.error;
+    if (!error) return null;
+    if (
+      typeof error === 'object' &&
+      'code' in error &&
+      'message' in error &&
+      typeof (error as ApiError).code === 'string' &&
+      typeof (error as ApiError).message === 'string'
+    ) {
+      return error as ApiError;
     }
-    return null;
+    return {
+      code: 'network',
+      message: error instanceof Error ? error.message : 'VPN data unavailable.',
+    };
   });
 
-  const refresh = refresher.refresh;
+  $effect(() => liveStore.onReconnect(() => { void refreshAll(); }));
 </script>
 
 <svelte:head>
@@ -62,18 +73,12 @@
       <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={vpn.fetchedAt} /></span>
     {/if}
   {/snippet}
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
-{#if vpnResource.loading && !vpnResult}
+{#if vpnResource.loading && !vpn}
   <PageLoading label="Loading VPN…" panels={3} />
 {:else if vpnError && !vpn}
-  <ErrorState error={vpnError} onRetry={refresh} />
+  <ErrorState error={vpnError} onRetry={() => { void refreshAll(); }} />
 {:else if vpn}
   {#if vpn.warnings.length}
     <Banner tone="warn">{vpn.warnings.join(' ')}</Banner>

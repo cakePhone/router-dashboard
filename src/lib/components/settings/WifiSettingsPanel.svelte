@@ -19,22 +19,18 @@
 
   let {
     wifiConfig,
+    loading,
+    error,
     mode,
   }: {
-    wifiConfig: Promise<{ host: WifiConfiguration; guest: GuestWifiConfiguration | null }>;
+    wifiConfig: { host: WifiConfiguration; guest: GuestWifiConfiguration | null } | null;
+    loading: boolean;
+    error: unknown;
     mode: RouterMode;
   } = $props();
 </script>
 
-{#await wifiConfig}
-  <GlassPanel padding="lg">
-    <PanelHeader eyebrow="Wireless" title="Wi-Fi configuration" />
-    <div class="grid grid-cols-2 gap-3 max-[760px]:grid-cols-1" aria-busy="true">
-      <LoadingBlock class="min-h-32 rounded-[0.8rem]" />
-      <LoadingBlock class="min-h-32 rounded-[0.8rem]" />
-    </div>
-  </GlassPanel>
-{:then config}
+{#if wifiConfig}
   <GlassPanel padding="lg">
     <PanelHeader eyebrow="Wireless" title="Wi-Fi configuration">
       {#snippet actions()}
@@ -56,40 +52,40 @@
           <span
             class={cn(
               'grid size-[34px] flex-none place-items-center rounded-[0.65rem] border',
-              config.host.enabled
+              wifiConfig.host.enabled
                 ? 'border-brand/25 bg-brand/10 text-brand'
                 : 'border-border bg-surface-soft text-dim',
             )}
           >
-            {#if config.host.enabled}<Wifi size={18} />{:else}<WifiOff size={18} />{/if}
+            {#if wifiConfig.host.enabled}<Wifi size={18} />{:else}<WifiOff size={18} />{/if}
           </span>
           <div class="grid min-w-0 gap-0.5">
-            <strong class="text-[0.9rem]">{config.host.band} host network</strong>
+            <strong class="text-[0.9rem]">{wifiConfig.host.band} host network</strong>
             <span class="text-[0.72rem] text-dim">
-              {config.host.security ?? 'Wi-Fi'} · channel {config.host.autoChannel ? 'auto' : config.host.channel}
+              {wifiConfig.host.security ?? 'Wi-Fi'} · channel {wifiConfig.host.autoChannel ? 'auto' : wifiConfig.host.channel}
             </span>
           </div>
         </div>
-        <Badge tone={config.host.enabled ? 'success' : 'neutral'}>
-          {config.host.enabled ? 'Enabled' : 'Disabled'}
+        <Badge tone={wifiConfig.host.enabled ? 'success' : 'neutral'}>
+          {wifiConfig.host.enabled ? 'Enabled' : 'Disabled'}
         </Badge>
       </div>
 
       <form class="grid gap-3" method="POST" action="?/wifiConfig" {@attach enhanceAction}>
         <input type="hidden" name="kind" value="host" />
-        <input type="hidden" name="enabled" value={config.host.enabled ? '1' : '0'} />
+        <input type="hidden" name="enabled" value={wifiConfig.host.enabled ? '1' : '0'} />
         <div class="flex flex-wrap gap-x-4 gap-y-2">
           <CheckboxField
             name="hideSsid"
             value="1"
-            checked={config.host.hideSsid}
+            checked={wifiConfig.host.hideSsid}
             label="Hide SSID broadcast"
             class="min-h-0"
           />
           <CheckboxField
             name="autoChannel"
             value="1"
-            checked={config.host.autoChannel}
+            checked={wifiConfig.host.autoChannel}
             label="Auto channel"
             class="min-h-0"
           />
@@ -102,14 +98,14 @@
               name="ssid"
               required
               maxlength={32}
-              value={config.host.ssid}
+              value={wifiConfig.host.ssid}
               autocomplete="off"
             />
           </Field>
           <Field label="Channel (when auto is off)">
             <Select name="channel">
-              {#each config.host.possibleChannels.length ? config.host.possibleChannels : [config.host.channel] as channel}
-                <option value={channel} selected={channel === config.host.channel}>{channel}</option>
+              {#each wifiConfig.host.possibleChannels.length ? wifiConfig.host.possibleChannels : [wifiConfig.host.channel] as channel}
+                <option value={channel} selected={channel === wifiConfig.host.channel}>{channel}</option>
               {/each}
             </Select>
           </Field>
@@ -131,22 +127,22 @@
 
         <FormFooter>
           <span class="text-[0.72rem] text-dim">
-            Security: {config.host.security ?? 'Unknown'} · bandwidth {config.host.bandwidth ?? '-'} ·
-            TX power {config.host.transmitPower ?? '-'}
+            Security: {wifiConfig.host.security ?? 'Unknown'} · bandwidth {wifiConfig.host.bandwidth ?? '-'} ·
+            TX power {wifiConfig.host.transmitPower ?? '-'}
           </span>
           <Button variant="primary" type="submit">Save host Wi-Fi</Button>
         </FormFooter>
       </form>
     </section>
 
-    {#if config.guest}
+    {#if wifiConfig.guest}
       <section class="mt-4 grid gap-3.5 rounded-[0.8rem] border border-border bg-surface-soft/55 px-3.5 py-3.5">
         <div class="flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex min-w-0 items-center gap-2.5">
             <span
               class={cn(
                 'grid size-[34px] flex-none place-items-center rounded-[0.65rem] border',
-                config.guest.enabled
+                wifiConfig.guest.enabled
                   ? 'border-brand/25 bg-brand/10 text-brand'
                   : 'border-border bg-surface-soft text-dim',
               )}
@@ -154,23 +150,23 @@
               <Wifi size={18} />
             </span>
             <div class="grid min-w-0 gap-0.5">
-              <strong class="text-[0.9rem]">{config.guest.band} guest network</strong>
-              <span class="text-[0.72rem] text-dim">{config.guest.ssid || 'Guest network'}</span>
+              <strong class="text-[0.9rem]">{wifiConfig.guest.band} guest network</strong>
+              <span class="text-[0.72rem] text-dim">{wifiConfig.guest.ssid || 'Guest network'}</span>
             </div>
           </div>
-          <Badge tone={config.guest.enabled ? 'success' : 'neutral'}>
-            {config.guest.enabled ? 'Enabled' : 'Disabled'}
+          <Badge tone={wifiConfig.guest.enabled ? 'success' : 'neutral'}>
+            {wifiConfig.guest.enabled ? 'Enabled' : 'Disabled'}
           </Badge>
         </div>
 
         <form class="grid gap-3" method="POST" action="?/wifiConfig" {@attach enhanceAction}>
           <input type="hidden" name="kind" value="guest" />
-          <input type="hidden" name="enabled" value={config.guest.enabled ? '1' : '0'} />
+          <input type="hidden" name="enabled" value={wifiConfig.guest.enabled ? '1' : '0'} />
           <div class="flex flex-wrap gap-x-4 gap-y-2">
             <CheckboxField
               name="hideSsid"
               value="1"
-              checked={config.guest.hideSsid}
+              checked={wifiConfig.guest.hideSsid}
               label="Hide guest SSID"
               class="min-h-0"
             />
@@ -183,7 +179,7 @@
                 name="ssid"
                 required
                 maxlength={32}
-                value={config.guest.ssid}
+                value={wifiConfig.guest.ssid}
                 autocomplete="off"
               />
             </Field>
@@ -207,9 +203,17 @@
       </section>
     {/if}
   </GlassPanel>
-{:catch error}
+{:else if loading}
+  <GlassPanel padding="lg">
+    <PanelHeader eyebrow="Wireless" title="Wi-Fi configuration" />
+    <div class="grid grid-cols-2 gap-3 max-[760px]:grid-cols-1" aria-busy="true">
+      <LoadingBlock class="min-h-32 rounded-[0.8rem]" />
+      <LoadingBlock class="min-h-32 rounded-[0.8rem]" />
+    </div>
+  </GlassPanel>
+{:else}
   <GlassPanel padding="lg">
     <PanelHeader eyebrow="Wireless" title="Wi-Fi configuration" />
     <LoadError message="Could not load Wi-Fi configuration." {error} />
   </GlassPanel>
-{/await}
+{/if}

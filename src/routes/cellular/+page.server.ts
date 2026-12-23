@@ -21,6 +21,8 @@ import { checked, formString } from '../../lib/server/form';
 import { getRouterClient } from '../../lib/server/router/client';
 import { toApiError } from '../../lib/server/router/errors';
 import { getTelemetryStore } from '../../lib/server/telemetry/store';
+import { publishState } from '../../lib/server/realtime/hub';
+import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => {
@@ -42,6 +44,7 @@ export const actions: Actions = {
 		const profileId = formString(form, 'profileId').trim();
 		try {
 			await activateApnProfile(getRouterClient(), profileId);
+			publishState(REALTIME_TOPICS.cellularApn, await getApnConfiguration(getRouterClient()));
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'info',
@@ -68,6 +71,7 @@ export const actions: Actions = {
 		};
 		try {
 			await saveApnProfile(getRouterClient(), profileId, input);
+			publishState(REALTIME_TOPICS.cellularApn, await getApnConfiguration(getRouterClient()));
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'info',
@@ -93,6 +97,7 @@ export const actions: Actions = {
 		};
 		try {
 			await addApnProfile(getRouterClient(), input);
+			publishState(REALTIME_TOPICS.cellularApn, await getApnConfiguration(getRouterClient()));
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'info',
@@ -110,6 +115,7 @@ export const actions: Actions = {
 		const profileId = formString(form, 'profileId').trim();
 		try {
 			await deleteApnProfile(getRouterClient(), profileId);
+			publishState(REALTIME_TOPICS.cellularApn, await getApnConfiguration(getRouterClient()));
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'warn',
@@ -127,6 +133,10 @@ export const actions: Actions = {
 		const mode = formString(form, 'networkPreferredMode');
 		try {
 			await setPreferredNetworkMode(getRouterClient(), mode);
+			publishState(
+				REALTIME_TOPICS.cellularNetwork,
+				await getNetworkConfiguration(getRouterClient()),
+			);
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'warn',
@@ -145,6 +155,10 @@ export const actions: Actions = {
 		const bands = form.getAll('bands').map((value) => (typeof value === 'string' ? value : ''));
 		try {
 			await setBandSelection(getRouterClient(), mode, bands);
+			publishState(
+				REALTIME_TOPICS.cellularNetwork,
+				await getNetworkConfiguration(getRouterClient()),
+			);
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'warn',
@@ -171,6 +185,10 @@ export const actions: Actions = {
 				formString(form, 'mnc'),
 				formString(form, 'isp'),
 			);
+			publishState(
+				REALTIME_TOPICS.cellularNetwork,
+				await getNetworkConfiguration(getRouterClient()),
+			);
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'warn',
@@ -192,6 +210,10 @@ export const actions: Actions = {
 		const pci = formString(form, 'pci');
 		try {
 			await setCellLock(getRouterClient(), { lock, cid, earfcn, pci });
+			publishState(
+				REALTIME_TOPICS.cellularCellLock,
+				await getCellLockConfiguration(getRouterClient()),
+			);
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'warn',
@@ -220,6 +242,7 @@ export const actions: Actions = {
 		};
 		try {
 			await applySimPinAction(getRouterClient(), input);
+			publishState(REALTIME_TOPICS.cellularSimPin, await getSimPinConfiguration(getRouterClient()));
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'warn',
@@ -227,7 +250,7 @@ export const actions: Actions = {
 				detail: `SIM action: ${input.action}`,
 			});
 			return {
-				success: 'SIM PIN action completed. Refresh to verify the new state.',
+				success: 'SIM PIN action completed. State updated.',
 				action: 'pinAction',
 			};
 		} catch (error) {
@@ -250,6 +273,10 @@ export const actions: Actions = {
 		};
 		try {
 			await saveLteDataSettings(getRouterClient(), input);
+			publishState(
+				REALTIME_TOPICS.cellularDataSettings,
+				await getLteDataSettings(getRouterClient()),
+			);
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'info',

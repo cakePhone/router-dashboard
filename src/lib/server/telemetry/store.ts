@@ -9,6 +9,7 @@ import type {
 	RouterEvent,
 	RouterEventType,
 	RouterSnapshot,
+	SignalSample,
 	TelemetryAlert,
 	TelemetryThresholds,
 	TrafficSample,
@@ -32,6 +33,13 @@ export interface TelemetryStoreOptions {
 	/** Optional legacy telemetry.json path to import on first open. */
 	legacyJsonPath?: string;
 }
+
+export type TelemetryStoreChange =
+	| { type: 'sample'; at: number; sample: TrafficSample; signal: SignalSample }
+	| { type: 'event'; event: RouterEvent }
+	| { type: 'thresholds'; thresholds: TelemetryThresholds }
+	| { type: 'alerts' }
+	| { type: 'device'; metadata: DeviceMetadata };
 
 export interface HourlyRollup {
 	t: number;
@@ -547,6 +555,9 @@ export class TelemetryStore {
 	private lastTotalUsedBytes: number | null = null;
 	private lastConnected: boolean | null = null;
 	private lastPruneAt: number | null = null;
+	private readonly changeListeners = new Set<(change: TelemetryStoreChange) => void>();
+	private readonly pendingChanges: TelemetryStoreChange[] = [];
+	private batchDepth = 0;
 
 	constructor(filePath: string, options: TelemetryStoreOptions = {}) {
 		this.filePath = filePath;
@@ -930,6 +941,8 @@ export class TelemetryStore {
 		}
 		const savepoint = `telemetry_op_${++this.savepointSeq}`;
 		this.db.exec(`SAVEPOINT ${savepoint}`);
+		const changeStart = this.pendingChanges.length;
+		this.batchDepth += 1;
 		try {
 			const result = fn();
 			this.db.exec(`RELEASE ${savepoint}`);
@@ -937,8 +950,12 @@ export class TelemetryStore {
 			if (this.flushIntervalMs === 0 || this.pendingWrites >= MAX_PENDING_WRITES) {
 				this.flush();
 			}
+			this.batchDepth -= 1;
+			if (this.batchDepth === 0) this.flushChanges();
 			return result;
 		} catch (error) {
+			this.batchDepth -= 1;
+			this.pendingChanges.length = changeStart;
 			if (this.transactionOpen) {
 				try {
 					this.db.exec(`ROLLBACK TO ${savepoint}`);
@@ -957,6 +974,33 @@ export class TelemetryStore {
 			}
 			throw error;
 		}
+	}
+
+	private emitChange(change: TelemetryStoreChange): void {
+		this.pendingChanges.push(change);
+		if (this.batchDepth === 0) this.flushChanges();
+	}
+
+	private flushChanges(): void {
+		if (this.pendingChanges.length === 0) return;
+		const changes = this.pendingChanges.splice(0, this.pendingChanges.length);
+		for (const change of changes) {
+			for (const listener of Array.from(this.changeListeners)) {
+				try {
+					listener(change);
+				} catch (error) {
+					console.error('[telemetry] change listener failed', error);
+				}
+			}
+		}
+	}
+
+	/** Subscribe to committed-schema mutations; returns an unsubscribe callback. */
+	subscribeChanges(listener: (change: TelemetryStoreChange) => void): () => void {
+		this.changeListeners.add(listener);
+		return () => {
+			this.changeListeners.delete(listener);
+		};
 	}
 
 	/** Commits pending batched writes in a single SQLite transaction. */
@@ -988,6 +1032,8 @@ export class TelemetryStore {
 			this.flush();
 		} finally {
 			this.closed = true;
+			this.changeListeners.clear();
+			this.pendingChanges.length = 0;
 			this.db.close();
 		}
 	}
@@ -1030,6 +1076,7 @@ export class TelemetryStore {
 			],
 		);
 		this.trimEvents();
+		this.emitChange({ type: 'event', event });
 		return event;
 	}
 
@@ -1077,7 +1124,9 @@ export class TelemetryStore {
 		return this.batched(() => {
 			this.thresholds = clampThresholds(patch, this.thresholds);
 			this.setSetting('thresholds', JSON.stringify(this.thresholds));
-			return this.getThresholds();
+			const thresholds = this.getThresholds();
+			this.emitChange({ type: 'thresholds', thresholds });
+			return thresholds;
 		});
 	}
 
@@ -1099,7 +1148,9 @@ export class TelemetryStore {
 	acknowledgeAlert(id: string): boolean {
 		return this.batched(() => {
 			const result = this.run('UPDATE alerts SET acknowledged = 1 WHERE id = ?', [id]);
-			return (result.changes ?? 0) > 0;
+			const changed = (result.changes ?? 0) > 0;
+			if (changed) this.emitChange({ type: 'alerts' });
+			return changed;
 		});
 	}
 
@@ -1166,7 +1217,11 @@ export class TelemetryStore {
 					'dashboard',
 				]);
 			}
-			return this.deviceMetaFromRow(this.get('SELECT * FROM devices WHERE mac = ?', [normalized])!);
+			const metadata = this.deviceMetaFromRow(
+				this.get('SELECT * FROM devices WHERE mac = ?', [normalized])!,
+			);
+			this.emitChange({ type: 'device', metadata });
+			return metadata;
 		});
 	}
 
@@ -1363,6 +1418,7 @@ export class TelemetryStore {
 			detail: 'Data-limit alert',
 			source: 'telemetry',
 		});
+		this.emitChange({ type: 'alerts' });
 	}
 
 	private checkThresholds(snapshot: RouterSnapshot, at: number): void {
@@ -1568,6 +1624,30 @@ export class TelemetryStore {
 			this.updateDevices(snapshot, at, source);
 			this.checkThresholds(snapshot, at);
 			this.pruneInternal(at, false);
+
+			const signalLevel = toNullableNumber(lte.signalLevel);
+			const rsrp = toNullableNumber(lte.rsrp);
+			const rsrq = toNullableNumber(lte.rsrq);
+			const snr = toNullableNumber(lte.snr);
+			this.emitChange({
+				type: 'sample',
+				at,
+				sample: {
+					t: at,
+					rxSpeedBps: toNullableNumber(lte.rxSpeedBps),
+					txSpeedBps: toNullableNumber(lte.txSpeedBps),
+					dataUsedBytes: toNullableNumber(lte.dataUsedBytes),
+					dataLimitBytes: toNullableNumber(lte.dataLimitBytes),
+					connected: Boolean(lte.connected || wan.connected),
+					signalLevel,
+					rsrp,
+					rsrq,
+					snr,
+					networkType: lte.networkTypeLabel || lte.networkType || null,
+					wanIp: wan.ipv4 || null,
+				},
+				signal: { t: at, rsrp, rsrq, snr, signalLevel },
+			});
 		});
 	}
 
@@ -1684,16 +1764,7 @@ export class TelemetryStore {
 		}));
 	}
 
-	getSignalHistory(
-		hours = 24,
-		now = this.now(),
-	): Array<{
-		t: number;
-		rsrp: number | null;
-		rsrq: number | null;
-		snr: number | null;
-		signalLevel: number | null;
-	}> {
+	getSignalHistory(hours = 24, now = this.now()): SignalSample[] {
 		const cutoff = now - hours * HOUR_MS;
 		const rows = this.all<{
 			ts: number;

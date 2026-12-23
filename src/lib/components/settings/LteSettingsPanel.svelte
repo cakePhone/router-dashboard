@@ -12,7 +12,15 @@
   import PanelHeader from '../ui/PanelHeader.svelte';
   import type { LteSettings } from '../../types';
 
-  let { lteSettings }: { lteSettings: Promise<LteSettings> } = $props();
+  let {
+    lteSettings,
+    loading,
+    error,
+  }: {
+    lteSettings: LteSettings | null;
+    loading: boolean;
+    error: unknown;
+  } = $props();
 </script>
 
 <GlassPanel padding="lg">
@@ -20,22 +28,20 @@
     {#snippet icon()}<Activity size={18} />{/snippet}
   </PanelHeader>
 
-  {#await lteSettings}
-    <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
-  {:then settings}
+  {#if lteSettings}
     <form class="grid gap-3" method="POST" action="?/lteSettings" {@attach enhanceAction}>
       <div class="flex flex-wrap gap-x-4 gap-y-2">
         <CheckboxField
           name="mobileData"
           value="1"
-          checked={settings.mobileData}
+          checked={lteSettings.mobileData}
           label="Enable mobile data"
           class="min-h-0"
         />
         <CheckboxField
           name="roaming"
           value="1"
-          checked={settings.roaming}
+          checked={lteSettings.roaming}
           label="Allow data roaming"
           class="min-h-0"
         />
@@ -43,19 +49,21 @@
 
       <Note>
         Changing mobile data or roaming can interrupt the LTE connection. NAT is currently
-        <strong class="text-muted">{settings.natEnabled ? ' enabled' : ' disabled'}</strong>. Current cell and signal
+        <strong class="text-muted">{lteSettings.natEnabled ? ' enabled' : ' disabled'}</strong>. Current cell and signal
         history are on <a class="text-brand underline underline-offset-2" href="/cellular">Cellular</a>; APN profiles and manual network selection
         are not exposed in this release.
       </Note>
 
       <FormFooter>
-        <Badge tone={settings.mobileData ? 'success' : 'warn'} dot>
-          {settings.mobileData ? 'Mobile data on' : 'Mobile data off'}
+        <Badge tone={lteSettings.mobileData ? 'success' : 'warn'} dot>
+          {lteSettings.mobileData ? 'Mobile data on' : 'Mobile data off'}
         </Badge>
         <Button variant="primary" type="submit">Save mobile settings</Button>
       </FormFooter>
     </form>
-  {:catch error}
+  {:else if loading}
+    <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
+  {:else}
     <LoadError message="Could not load mobile network settings." {error} />
-  {/await}
+  {/if}
 </GlassPanel>

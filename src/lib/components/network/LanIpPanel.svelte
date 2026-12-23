@@ -10,6 +10,7 @@
   import Field from '../ui/Field.svelte';
   import FormFooter from '../ui/FormFooter.svelte';
   import Input from '../ui/Input.svelte';
+  import LoadingBlock from '../ui/LoadingBlock.svelte';
   import PanelHeader from '../ui/PanelHeader.svelte';
 
   interface LanConfig {
@@ -18,7 +19,7 @@
     mac?: string;
   }
 
-  let { lan }: { lan: LanConfig | null } = $props();
+  let { lan, loading = false }: { lan: LanConfig | null; loading?: boolean } = $props();
 </script>
 
 <GlassPanel padding="lg">
@@ -34,7 +35,9 @@
     not changed by this form; review them after the router returns.
   </Banner>
 
-  {#if lan}
+  {#if loading && !lan}
+    <LoadingBlock class="min-h-56" />
+  {:else if lan}
     <form
       class="grid gap-3.5"
       method="POST"

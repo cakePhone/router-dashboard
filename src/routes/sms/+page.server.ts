@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
 import {
 	deleteDraftSms,
 	deleteSentSms,
@@ -12,12 +13,16 @@ import {
 	SMS_PAGE_SIZE,
 } from '../../lib/server/features/sms-extra';
 import { checked, formString } from '../../lib/server/form';
+import { publishState } from '../../lib/server/realtime/hub';
 import { getRouterClient } from '../../lib/server/router/client';
 import { toApiError } from '../../lib/server/router/errors';
 import { getTelemetryStore } from '../../lib/server/telemetry/store';
-import type { DraftSms, SentSms } from '../../lib/components/sms/types';
+import type { DraftSms, SentSms, SmsPageData } from '../../lib/components/sms/types';
 import type { ApiError } from '../../lib/types';
 import type { Actions, PageServerLoad } from './$types';
+
+type SentLoad = SmsPageData<SentSms> & { error: ApiError | null };
+type DraftLoad = SmsPageData<DraftSms> & { error: ApiError | null };
 
 function readSmsTarget(form: FormData): { page?: number; stack?: string } {
 	const pageValue = form.get('page');
@@ -69,6 +74,48 @@ function pageFallback<T>(
 	};
 }
 
+function loadSentPage(page: number): Promise<SentLoad> {
+	return loadSentSms(page).then(
+		(value) => ({ ...value, error: null }),
+		(reason) => pageFallback<SentSms>(page, toApiError(reason)),
+	);
+}
+
+function loadDraftPage(page: number): Promise<DraftLoad> {
+	return loadDraftSms(page).then(
+		(value) => ({ ...value, error: null }),
+		(reason) => pageFallback<DraftSms>(page, toApiError(reason)),
+	);
+}
+
+function readPage(form: FormData, keys: readonly string[], urlParam?: string, url?: URL): number {
+	for (const key of keys) {
+		const value = readPositiveInt(form, key);
+		if (value !== undefined) return value;
+	}
+	if (urlParam && url) {
+		const raw = url.searchParams.get(urlParam);
+		if (raw) return parseSmsPageParam(raw);
+	}
+	return 1;
+}
+
+async function publishSmsMessages(): Promise<void> {
+	publishState(REALTIME_TOPICS.smsMessages, await getRouterClient().getSms());
+}
+
+async function publishSmsSent(page: number): Promise<void> {
+	publishState(REALTIME_TOPICS.smsSent, await loadSentPage(page));
+}
+
+async function publishSmsDrafts(page: number): Promise<void> {
+	publishState(REALTIME_TOPICS.smsDrafts, await loadDraftPage(page));
+}
+
+async function publishSmsSettings(): Promise<void> {
+	publishState(REALTIME_TOPICS.smsSettings, await loadSmsSettings());
+}
+
 export const load: PageServerLoad = ({ url }) => {
 	const client = getRouterClient();
 	const folderParam = url.searchParams.get('folder');
@@ -81,15 +128,8 @@ export const load: PageServerLoad = ({ url }) => {
 		(reason) => ({ messages: [], error: toApiError(reason) }),
 	);
 
-	const sent = loadSentSms(sentPage).then(
-		(value) => ({ ...value, error: null }),
-		(reason) => pageFallback<SentSms>(sentPage, toApiError(reason)),
-	);
-
-	const drafts = loadDraftSms(draftPage).then(
-		(value) => ({ ...value, error: null }),
-		(reason) => pageFallback<DraftSms>(draftPage, toApiError(reason)),
-	);
+	const sent = loadSentPage(sentPage);
+	const drafts = loadDraftPage(draftPage);
 
 	const settings = loadSmsSettings().then(
 		(value) => ({ settings: value, error: null }),
@@ -107,11 +147,14 @@ export const load: PageServerLoad = ({ url }) => {
 };
 
 export const actions: Actions = {
-	send: async ({ request }) => {
+	send: async ({ request, url }) => {
 		const form = await request.formData();
 		const phone = formString(form, 'phone').trim();
 		const message = formString(form, 'message');
 		const { draftStack, draftId } = readDraftFields(form);
+		const affectsDrafts = draftStack !== undefined || draftId !== undefined;
+		const sentPage = readPage(form, ['sentPage'], 'sentPage', url);
+		const draftPage = readPage(form, ['draftPage'], 'draftPage', url);
 
 		try {
 			await sendSmsMessage({ phone, message, draftStack, draftId });
@@ -121,17 +164,21 @@ export const actions: Actions = {
 				title: 'SMS sent via router modem',
 				detail: `To ${phone.replace(/[\s()-]/g, '')}`,
 			});
+			await publishSmsSent(sentPage);
+			if (affectsDrafts) await publishSmsDrafts(draftPage);
 			return { success: 'Message sent.', action: 'send' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'send' });
 		}
 	},
 
-	sendDraft: async ({ request }) => {
+	sendDraft: async ({ request, url }) => {
 		const form = await request.formData();
 		const phone = formString(form, 'phone').trim();
 		const message = formString(form, 'message');
 		const { draftStack, draftId } = readDraftFields(form);
+		const draftPage = readPage(form, ['draftPage', 'page'], 'draftPage', url);
+		const sentPage = readPage(form, ['sentPage'], 'sentPage', url);
 
 		try {
 			await sendSmsMessage({ phone, message, draftStack, draftId });
@@ -141,6 +188,8 @@ export const actions: Actions = {
 				title: 'SMS sent via router modem',
 				detail: `To ${phone.replace(/[\s()-]/g, '')}`,
 			});
+			await publishSmsSent(sentPage);
+			await publishSmsDrafts(draftPage);
 			return {
 				success: 'Message sent.',
 				action: 'sendDraft',
@@ -151,11 +200,12 @@ export const actions: Actions = {
 		}
 	},
 
-	saveDraft: async ({ request }) => {
+	saveDraft: async ({ request, url }) => {
 		const form = await request.formData();
 		const phone = formString(form, 'phone').trim();
 		const message = formString(form, 'message');
 		const { draftStack, draftId } = readDraftFields(form);
+		const draftPage = readPage(form, ['draftPage', 'page'], 'draftPage', url);
 
 		try {
 			await saveSmsDraft({ phone, message, draftStack, draftId });
@@ -165,17 +215,19 @@ export const actions: Actions = {
 				title: 'SMS draft saved',
 				detail: `To ${phone.replace(/[\s()-]/g, '')}`,
 			});
+			await publishSmsDrafts(draftPage);
 			return { success: 'Draft saved.', action: 'saveDraft' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'saveDraft' });
 		}
 	},
 
-	deleteSent: async ({ request }) => {
+	deleteSent: async ({ request, url }) => {
 		const form = await request.formData();
 		const stack = formString(form, 'stack').trim() || undefined;
 		const id = readPositiveInt(form, 'id');
 		const page = readPositiveInt(form, 'page');
+		const sentPage = readPage(form, ['sentPage', 'page'], 'sentPage', url);
 
 		try {
 			await deleteSentSms({ id, stack, page });
@@ -185,17 +237,19 @@ export const actions: Actions = {
 				title: 'Sent SMS deleted',
 				detail: 'Removed a message from the router outbox.',
 			});
+			await publishSmsSent(sentPage);
 			return { success: 'Sent message deleted.', action: 'deleteSent' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'deleteSent' });
 		}
 	},
 
-	deleteDraft: async ({ request }) => {
+	deleteDraft: async ({ request, url }) => {
 		const form = await request.formData();
 		const stack = formString(form, 'stack').trim() || undefined;
 		const id = readPositiveInt(form, 'id');
 		const page = readPositiveInt(form, 'page');
+		const draftPage = readPage(form, ['draftPage', 'page'], 'draftPage', url);
 
 		try {
 			await deleteDraftSms({ id, stack, page });
@@ -205,6 +259,7 @@ export const actions: Actions = {
 				title: 'SMS draft deleted',
 				detail: 'Removed a saved draft from the router.',
 			});
+			await publishSmsDrafts(draftPage);
 			return { success: 'Draft deleted.', action: 'deleteDraft', draftId: id ?? null };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'deleteDraft' });
@@ -226,6 +281,7 @@ export const actions: Actions = {
 					? `Message center enabled (${messageCenterNumber})`
 					: 'Message center disabled',
 			});
+			await publishSmsSettings();
 			return { success: 'SMS settings saved.', action: 'saveSmsSettings' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'saveSmsSettings' });
@@ -246,6 +302,7 @@ export const actions: Actions = {
 
 		try {
 			await getRouterClient().markSmsRead(id, target);
+			await publishSmsMessages();
 			return { success: 'Message marked as read.', action: 'markRead' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'markRead' });
@@ -266,6 +323,7 @@ export const actions: Actions = {
 
 		try {
 			await getRouterClient().deleteSms(id, target);
+			await publishSmsMessages();
 			return { success: 'Message deleted.', action: 'delete' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'delete' });

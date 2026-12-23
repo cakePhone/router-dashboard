@@ -148,7 +148,7 @@
     </Banner>
   {:else}
     <Banner tone="warn">
-      <strong>Refresh error.</strong>
+      <strong>Live connection error.</strong>
       <span>{currentError.message}</span>
       {#if currentError.hint}<span class="text-dim">{currentError.hint}</span>{/if}
     </Banner>

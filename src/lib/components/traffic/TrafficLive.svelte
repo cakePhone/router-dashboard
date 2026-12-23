@@ -2,6 +2,7 @@
   import Banner from '../Banner.svelte';
   import GlassPanel from '../GlassPanel.svelte';
   import TrafficLivePanel from './TrafficLivePanel.svelte';
+  import type { PromiseResource } from '../../promise-resource.svelte';
   import type { RouterMode, TelemetryThresholds, TrafficSample } from '../../types';
 
   let {
@@ -10,14 +11,21 @@
     thresholds,
   }: {
     mode: RouterMode;
-    latestSample: Promise<TrafficSample | null>;
-    thresholds: Promise<TelemetryThresholds>;
+    latestSample: PromiseResource<TrafficSample | null>;
+    thresholds: PromiseResource<TelemetryThresholds>;
   } = $props();
 
-  const initial = $derived(Promise.all([latestSample, thresholds]));
+  const lastSample = $derived(latestSample.value);
+  const limits = $derived(thresholds.value);
+  const error = $derived(latestSample.error ?? thresholds.error);
+  const loading = $derived(
+    !error &&
+      ((latestSample.loading && latestSample.value === null) ||
+        (thresholds.loading && thresholds.value === null)),
+  );
 </script>
 
-{#await initial}
+{#if loading}
   <div
     class="mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 rounded-md border border-border bg-surface-soft/60 px-3.5 py-2.5 text-[0.78rem]"
     aria-busy="true"
@@ -39,11 +47,11 @@
       </GlassPanel>
     {/each}
   </div>
-{:then [lastSample, limits]}
-  <TrafficLivePanel {mode} {lastSample} {limits} />
-{:catch error}
+{:else if error}
   <Banner tone="danger">
     <strong>Could not load live traffic data.</strong>
     <span>{error instanceof Error ? error.message : 'Telemetry data is unavailable.'}</span>
   </Banner>
-{/await}
+{:else if limits}
+  <TrafficLivePanel {mode} {lastSample} {limits} />
+{/if}

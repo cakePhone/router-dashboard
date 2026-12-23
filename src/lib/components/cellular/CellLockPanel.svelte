@@ -15,15 +15,17 @@
   import Note from '../ui/Note.svelte';
   import PanelHeader from '../ui/PanelHeader.svelte';
   import type { ServingCell } from '../../types';
+  import type { PromiseResource } from '../../promise-resource.svelte';
   import type { CellLockConfiguration } from './types';
 
   let {
     cellLock,
     servingCell = null,
   }: {
-    cellLock: Promise<CellLockConfiguration>;
+    cellLock: PromiseResource<CellLockConfiguration>;
     servingCell?: ServingCell | null;
   } = $props();
+  const config = $derived(cellLock.value);
 </script>
 
 <GlassPanel padding="lg">
@@ -31,9 +33,11 @@
     {#snippet icon()}<Lock size={18} />{/snippet}
   </PanelHeader>
 
-  {#await cellLock}
+  {#if cellLock.loading && !config}
     <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
-  {:then config}
+  {:else if cellLock.error && !config}
+    <LoadError message="Could not load cell lock state." error={cellLock.error} />
+  {:else if config}
     <div class="mb-2.5 flex flex-wrap items-center gap-2.5">
       <Badge tone={config.locked ? 'warn' : 'neutral'} dot>
         {config.locked ? 'Locked to cell' : 'Unlocked'}
@@ -127,7 +131,5 @@
         </FormFooter>
       </form>
     {/if}
-  {:catch error}
-    <LoadError message="Could not load cell lock state." {error} />
-  {/await}
+  {/if}
 </GlassPanel>

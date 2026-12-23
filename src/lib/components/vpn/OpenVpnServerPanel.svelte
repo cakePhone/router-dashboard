@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import KeyRound from 'lucide-svelte/icons/key-round';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import { enhanceAction } from '../../attachments';
@@ -18,6 +19,56 @@
   import ConfirmButton from '../ui/ConfirmButton.svelte';
 
   let { server }: { server: OpenVpnServerConfig } = $props();
+
+  let enabled = $state(untrack(() => server.enabled));
+  let proto = $state<'UDP' | 'TCP'>(untrack(() => server.proto));
+  let port = $state<string | number>(untrack(() => String(server.port)));
+  let subnetAddress = $state(untrack(() => server.subnetAddress));
+  let subnetMask = $state(untrack(() => server.subnetMask));
+  let access = $state<1 | 2>(untrack(() => server.access));
+  const seen = {
+    enabled: untrack(() => server.enabled),
+    proto: untrack(() => server.proto),
+    port: untrack(() => server.port),
+    subnetAddress: untrack(() => server.subnetAddress),
+    subnetMask: untrack(() => server.subnetMask),
+    access: untrack(() => server.access),
+  };
+
+  $effect(() => {
+    const next = {
+      enabled: server.enabled,
+      proto: server.proto,
+      port: server.port,
+      subnetAddress: server.subnetAddress,
+      subnetMask: server.subnetMask,
+      access: server.access,
+    };
+    if (next.enabled !== seen.enabled) {
+      seen.enabled = next.enabled;
+      enabled = next.enabled;
+    }
+    if (next.proto !== seen.proto) {
+      seen.proto = next.proto;
+      proto = next.proto;
+    }
+    if (next.port !== seen.port) {
+      seen.port = next.port;
+      port = String(next.port);
+    }
+    if (next.subnetAddress !== seen.subnetAddress) {
+      seen.subnetAddress = next.subnetAddress;
+      subnetAddress = next.subnetAddress;
+    }
+    if (next.subnetMask !== seen.subnetMask) {
+      seen.subnetMask = next.subnetMask;
+      subnetMask = next.subnetMask;
+    }
+    if (next.access !== seen.access) {
+      seen.access = next.access;
+      access = next.access;
+    }
+  });
 
   const certTone: 'success' | 'warn' | 'danger' = $derived(
     server.certificateReady ? 'success' : server.certificateGenerating ? 'warn' : 'danger',
@@ -58,7 +109,7 @@
     <CheckboxField
       name="enabled"
       value="1"
-      checked={server.enabled}
+      bind:checked={enabled}
       label="Enable VPN server"
       class="min-h-0"
     />
@@ -73,14 +124,16 @@
             name="proto"
             value="UDP"
             label="UDP"
-            checked={server.proto === 'UDP'}
+            checked={proto === 'UDP'}
+            onchange={() => (proto = 'UDP')}
             class="min-h-0 text-[0.82rem]"
           />
           <RadioField
             name="proto"
             value="TCP"
             label="TCP"
-            checked={server.proto === 'TCP'}
+            checked={proto === 'TCP'}
+            onchange={() => (proto = 'TCP')}
             class="min-h-0 text-[0.82rem]"
           />
         </div>
@@ -95,7 +148,7 @@
           max="65534"
           step="1"
           required
-          value={server.port}
+          bind:value={port}
         />
       </Field>
     </FormGrid>
@@ -107,7 +160,7 @@
           type="text"
           name="subnetAddress"
           required
-          value={server.subnetAddress}
+          bind:value={subnetAddress}
           placeholder="10.8.0.0"
           inputmode="decimal"
           autocomplete="off"
@@ -119,7 +172,7 @@
           type="text"
           name="subnetMask"
           required
-          value={server.subnetMask}
+          bind:value={subnetMask}
           placeholder="255.255.255.0"
           inputmode="decimal"
           autocomplete="off"
@@ -136,14 +189,16 @@
           name="access"
           value="1"
           label="Home network only"
-          checked={server.access === 1}
+          checked={access === 1}
+          onchange={() => (access = 1)}
           class="min-h-0 text-[0.82rem]"
         />
         <RadioField
           name="access"
           value="2"
           label="Internet and home network"
-          checked={server.access === 2}
+          checked={access === 2}
+          onchange={() => (access = 2)}
           class="min-h-0 text-[0.82rem]"
         />
       </div>
@@ -165,8 +220,8 @@
       <h3 class="mt-0.5 mb-1.5 text-[0.95rem]">Server certificate</h3>
       <Note>
         {#if server.certificateGenerating}
-          The router is generating a certificate and key. This can take a while; refresh to check
-          status.
+          The router is generating a certificate and key. This can take a while; the status updates
+          automatically.
         {:else if server.certificateReady}
           A certificate is present on the router. Regenerating it may require clients to import a
           fresh configuration.

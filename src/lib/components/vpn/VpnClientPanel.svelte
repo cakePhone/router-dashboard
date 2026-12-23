@@ -23,9 +23,91 @@
   let editingId = $state<string | null>(null);
   let newType = $state('pptp');
 
-  $effect(() => {
-    if (editingId && !clients.some((client) => client.id === editingId)) {
+  let editDescription = $state('');
+  let editServer = $state('');
+  let editUsername = $state('');
+  let editPassword = $state('');
+  let editEncryption = $state('auto');
+  let editEnabled = $state(false);
+  let editKillSwitch = $state(false);
+  let editSeen = {
+    description: '',
+    server: '',
+    username: '',
+    encryption: 'auto',
+    enabled: false,
+    killSwitch: false,
+  };
+
+  const editingClient = $derived(
+    editingId ? (clients.find((client) => client.id === editingId) ?? null) : null,
+  );
+
+  function resetEditDraft(client: VpnClientEntry): void {
+    editDescription = client.description;
+    editServer = client.server ?? '';
+    editUsername = client.username;
+    editPassword = '';
+    editEncryption = client.encryption ?? 'auto';
+    editEnabled = client.enabled;
+    editKillSwitch = client.killSwitch;
+    editSeen = {
+      description: client.description,
+      server: client.server ?? '',
+      username: client.username,
+      encryption: client.encryption ?? 'auto',
+      enabled: client.enabled,
+      killSwitch: client.killSwitch,
+    };
+  }
+
+  function toggleEdit(client: VpnClientEntry): void {
+    if (editingId === client.id) {
       editingId = null;
+      return;
+    }
+    editingId = client.id;
+    resetEditDraft(client);
+  }
+
+  $effect(() => {
+    if (!editingId) return;
+    const current = editingClient;
+    if (!current) {
+      editingId = null;
+      return;
+    }
+    const next = {
+      description: current.description,
+      server: current.server ?? '',
+      username: current.username,
+      encryption: current.encryption ?? 'auto',
+      enabled: current.enabled,
+      killSwitch: current.killSwitch,
+    };
+    if (next.description !== editSeen.description) {
+      editSeen.description = next.description;
+      editDescription = next.description;
+    }
+    if (next.server !== editSeen.server) {
+      editSeen.server = next.server;
+      editServer = next.server;
+    }
+    if (next.username !== editSeen.username) {
+      editSeen.username = next.username;
+      editUsername = next.username;
+    }
+    if (next.encryption !== editSeen.encryption) {
+      editSeen.encryption = next.encryption;
+      editEncryption = next.encryption;
+    }
+    if (next.enabled !== editSeen.enabled) {
+      editSeen.enabled = next.enabled;
+      editEnabled = next.enabled;
+    }
+    if (next.killSwitch !== editSeen.killSwitch) {
+      editSeen.killSwitch = next.killSwitch;
+      editKillSwitch = next.killSwitch;
     }
   });
 
@@ -129,7 +211,7 @@
                 variant="ghost"
                 size="sm"
                 type="button"
-                onclick={() => (editingId = editingId === client.id ? null : client.id)}
+                onclick={() => toggleEdit(client)}
               >
                 <Pencil size={15} />
                 {editingId === client.id ? 'Cancel' : 'Edit'}
@@ -168,7 +250,7 @@
                     name="description"
                     maxlength={64}
                     required
-                    value={client.description}
+                    bind:value={editDescription}
                     autocomplete="off"
                   />
                 </Field>
@@ -180,7 +262,7 @@
                       type="text"
                       name="server"
                       required
-                      value={client.server ?? ''}
+                      bind:value={editServer}
                       placeholder="vpn.example.net"
                       autocomplete="off"
                     />
@@ -193,7 +275,7 @@
                     name="username"
                     maxlength={64}
                     required={client.type !== 'openvpn'}
-                    value={client.username}
+                    bind:value={editUsername}
                     autocomplete="off"
                   />
                 </Field>
@@ -208,6 +290,7 @@
                     type="password"
                     name="password"
                     maxlength={64}
+                    bind:value={editPassword}
                     placeholder={client.hasPassword
                       ? 'Leave blank to keep the current password'
                       : client.type === 'openvpn'
@@ -219,10 +302,10 @@
 
                 {#if client.type === 'pptp'}
                   <Field label="Encryption">
-                    <Select name="encryption" value={client.encryption ?? 'auto'}>
-                      <option value="auto" selected={(client.encryption ?? 'auto') === 'auto'}>Auto</option>
-                      <option value="max" selected={client.encryption === 'max'}>Max (MPPE)</option>
-                      <option value="none" selected={client.encryption === 'none'}>None</option>
+                    <Select name="encryption" bind:value={editEncryption}>
+                      <option value="auto">Auto</option>
+                      <option value="max">Max (MPPE)</option>
+                      <option value="none">None</option>
                     </Select>
                   </Field>
                 {:else}
@@ -235,14 +318,14 @@
                   <CheckboxField
                     name="enabled"
                     value="1"
-                    checked={client.enabled}
+                    bind:checked={editEnabled}
                     label="Enable this profile"
                     class="min-h-0"
                   />
                   <CheckboxField
                     name="killSwitch"
                     value="1"
-                    checked={client.killSwitch}
+                    bind:checked={editKillSwitch}
                     label="VPN kill switch"
                     class="min-h-0"
                   />

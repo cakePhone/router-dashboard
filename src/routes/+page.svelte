@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { refreshAll } from '$app/navigation';
   import ArrowDown from 'lucide-svelte/icons/arrow-down';
   import ArrowUp from 'lucide-svelte/icons/arrow-up';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
@@ -7,13 +8,11 @@
   import ListChecks from 'lucide-svelte/icons/list-checks';
   import MessageSquare from 'lucide-svelte/icons/message-square';
   import RadioTower from 'lucide-svelte/icons/radio-tower';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import Users from 'lucide-svelte/icons/users';
   import Wifi from 'lucide-svelte/icons/wifi';
   import Badge from '../lib/components/Badge.svelte';
   import Banner from '../lib/components/Banner.svelte';
-  import Button from '../lib/components/Button.svelte';
   import DeviceList from '../lib/components/DeviceList.svelte';
   import ErrorState from '../lib/components/ErrorState.svelte';
   import Gauge from '../lib/components/Gauge.svelte';
@@ -35,16 +34,10 @@
     formatPercent,
   } from '../lib/format';
   import { liveStore } from '../lib/live.svelte';
-  import { PromiseResource } from '../lib/promise-resource.svelte';
-  import type { ApiError, Result, RouterSnapshot } from '../lib/types';
   import type { PageProps } from './$types';
-  import { createRefresher } from '../lib/refresh.svelte';
   import { createSnapshotResource } from '../lib/snapshot-resource.svelte';
 
   let { data }: PageProps = $props();
-
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
 
   function isNewerSnapshot(previous: string | null, incoming: string): boolean {
     if (!previous) return true;
@@ -64,7 +57,7 @@
   let lastSpeedStamp: string | null = null;
 
   const snapshot = $derived(snapshotSource.snapshot);
-  const currentError = $derived(liveStore.error ?? dataError);
+  const currentError = $derived(liveStore.error ?? (liveStore.snapshot ? null : dataError));
   const currentUpdated = $derived(liveStore.lastUpdated ?? snapshot?.fetchedAt ?? null);
   const unread = $derived(snapshot?.sms.unread ?? 0);
   const hostWifi = $derived(snapshot?.wifi.find((band) => !band.guest) ?? null);
@@ -108,9 +101,6 @@
       tx: [...previous.tx, tx].slice(-24),
     };
   });
-
-  const refresh = refresher.refresh;
-
 </script>
 
 <svelte:head>
@@ -124,17 +114,10 @@
     {/if}
     <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={currentUpdated} /></span>
   {/snippet}
-
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
 {#if currentError && !snapshot}
-  <ErrorState error={currentError} onRetry={refresh} />
+  <ErrorState error={currentError} onRetry={() => { void refreshAll(); }} />
 {:else if snapshot}
   {#if currentError}
     <Banner tone="danger">

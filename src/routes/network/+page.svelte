@@ -1,11 +1,10 @@
 <script lang="ts">
+  import { refreshAll } from '$app/navigation';
   import Globe from 'lucide-svelte/icons/globe';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import RouterIcon from 'lucide-svelte/icons/router';
   import Users from 'lucide-svelte/icons/users';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
-  import Button from '../../lib/components/Button.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
   import GlassPanel from '../../lib/components/GlassPanel.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
@@ -15,6 +14,7 @@
   import DetailList from '../../lib/components/ui/DetailList.svelte';
   import DetailRow from '../../lib/components/ui/DetailRow.svelte';
   import EmptyState from '../../lib/components/ui/EmptyState.svelte';
+  import LoadingBlock from '../../lib/components/ui/LoadingBlock.svelte';
   import Note from '../../lib/components/ui/Note.svelte';
   import PanelHeader from '../../lib/components/ui/PanelHeader.svelte';
   import DdnsPanel from '../../lib/components/network/DdnsPanel.svelte';
@@ -22,23 +22,47 @@
   import { formatDuration } from '../../lib/format';
   import { liveStore } from '../../lib/live.svelte';
   import { PromiseResource } from '../../lib/promise-resource.svelte';
+  import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
+  import { createTopicResource } from '../../lib/realtime.svelte';
+  import { createSnapshotResource } from '../../lib/snapshot-resource.svelte';
   import type { ApiError } from '../../lib/types';
   import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
   import { useActionToast } from '../../lib/action-feedback.svelte';
 
   let { data, form }: PageProps = $props();
 
   type ActionData = { success?: string; error?: ApiError; action?: string };
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
+  type NetworkContent = Awaited<PageProps['data']['content']>;
 
   useActionToast(() => form as ActionData | null);
 
-  const contentResource = new PromiseResource<Awaited<PageProps['data']['content']>>();
+  const snapshotSource = createSnapshotResource(() => data.snapshot);
+  const snapshot = $derived(snapshotSource.snapshot);
+
+  const contentResource = new PromiseResource<NetworkContent>();
   $effect(() => contentResource.track(data.content));
   const content = $derived(contentResource.value);
-  const dataError = $derived.by((): ApiError | null => {
+
+  const ddnsResource = createTopicResource<NetworkContent['ddns']>(
+    REALTIME_TOPICS.networkDdns,
+    () => data.content.then((value) => value.ddns),
+  );
+  const lanConfigResource = createTopicResource<NetworkContent['lanConfig']>(
+    REALTIME_TOPICS.networkLan,
+    () => data.content.then((value) => value.lanConfig),
+  );
+  const leasesResource = createTopicResource<NetworkContent['leases']>(
+    REALTIME_TOPICS.networkLeases,
+    () => data.content.then((value) => value.leases),
+  );
+  const reservationsResource = createTopicResource<NetworkContent['reservations']>(
+    REALTIME_TOPICS.networkReservations,
+    () => data.content.then((value) => value.reservations),
+  );
+
+  $effect(() => liveStore.onReconnect(() => { void refreshAll(); }));
+
+  const contentError = $derived.by((): ApiError | null => {
     if (content?.error) return content.error;
     if (contentResource.error) {
       return {
@@ -51,15 +75,22 @@
     }
     return null;
   });
+  const dataError = $derived(snapshotSource.dataError ?? contentError);
 
-  const snapshot = $derived(liveStore.snapshot ?? content?.snapshot ?? null);
-  const ipv4 = $derived(content?.ipv4 ?? null);
-  const ipv6 = $derived(content?.ipv6 ?? snapshot?.ipv6 ?? null);
-  const leases = $derived(content?.leases ?? []);
-  const reservations = $derived(content?.reservations ?? []);
+  const ipv6 = $derived(snapshot?.ipv6 ?? content?.ipv6 ?? null);
+  const ddns = $derived(ddnsResource.value);
+  const ddnsLoading = $derived(ddnsResource.loading && ddnsResource.value === null);
+  const lanConfig = $derived(lanConfigResource.value);
+  const lanConfigLoading = $derived(lanConfigResource.loading && lanConfigResource.value === null);
+  const leases = $derived(leasesResource.value ?? []);
+  const leasesLoading = $derived(leasesResource.loading && leasesResource.value === null);
+  const reservations = $derived(reservationsResource.value ?? []);
+  const reservationsLoading = $derived(
+    reservationsResource.loading && reservationsResource.value === null,
+  );
   const warnings = $derived(content?.warnings ?? []);
-  const wan = $derived(ipv4?.wan ?? snapshot?.wan ?? null);
-  const lan = $derived(ipv4?.lan ?? snapshot?.lan ?? null);
+  const wan = $derived(snapshot?.wan ?? null);
+  const lan = $derived(snapshot?.lan ?? null);
   const devices = $derived(snapshot?.devices ?? []);
   const cell = $derived(snapshot?.servingCell ?? null);
 
@@ -91,8 +122,6 @@
       (device) => device.connection === 'guest-2g' || device.connection === 'guest-5g',
     ).length,
   );
-
-  const refresh = refresher.refresh;
 </script>
 
 <svelte:head>
@@ -110,17 +139,11 @@
     {/if}
     <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={snapshot?.fetchedAt} /></span>
   {/snippet}
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
 {#if dataError && !snapshot}
-  <ErrorState error={dataError} onRetry={refresh} />
-{:else if content && snapshot}
+  <ErrorState error={dataError} onRetry={() => { void refreshAll(); }} />
+{:else if snapshot}
   {#if warnings.length || snapshot.warnings.length}
     <Banner tone="warn">{[...warnings, ...snapshot.warnings].join(' ')}</Banner>
   {/if}
@@ -242,15 +265,25 @@
     </GlassPanel>
 
     <div class="grid gap-4 lg:grid-cols-2">
-      <DdnsPanel ddns={content.ddns} />
-      <LanIpPanel lan={content.lanConfig} />
+      <DdnsPanel {ddns} loading={ddnsLoading} />
+      <LanIpPanel lan={lanConfig} loading={lanConfigLoading} />
     </div>
 
     <GlassPanel padding="lg">
       <PanelHeader eyebrow="DHCP" title="Leases">
-        {#snippet actions()}<Badge tone="neutral">{leases.length} leases</Badge>{/snippet}
+        {#snippet actions()}
+          {#if leasesLoading}
+            <Badge tone="neutral">
+              <span class="inline-block h-[0.7rem] w-16 animate-pulse rounded bg-white/10" aria-hidden="true"></span>
+            </Badge>
+          {:else}
+            <Badge tone="neutral">{leases.length} leases</Badge>
+          {/if}
+        {/snippet}
       </PanelHeader>
-      {#if leases.length === 0}
+      {#if leasesLoading}
+        <LoadingBlock class="min-h-32" />
+      {:else if leases.length === 0}
         <EmptyState title="No DHCP leases reported." />
       {:else}
         <div class="overflow-x-auto rounded-xl border border-border">
@@ -277,7 +310,11 @@
       </Note>
     </GlassPanel>
 
-    <DhcpReservationsPanel {reservations} hosts={devices} />
+    <DhcpReservationsPanel
+      {reservations}
+      hosts={devices}
+      loading={reservationsLoading}
+    />
   </div>
 {:else}
   <PageLoading label="Loading network details…" panels={4} />

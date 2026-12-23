@@ -8,12 +8,17 @@
   import Field from '../ui/Field.svelte';
   import FormFooter from '../ui/FormFooter.svelte';
   import Input from '../ui/Input.svelte';
+  import LoadingBlock from '../ui/LoadingBlock.svelte';
   import Note from '../ui/Note.svelte';
   import PanelHeader from '../ui/PanelHeader.svelte';
   import type { Device, DhcpReservation } from '../../types';
   import ConfirmButton from '../ui/ConfirmButton.svelte';
 
-  let { reservations, hosts }: { reservations: DhcpReservation[]; hosts: Device[] } = $props();
+  let {
+    reservations,
+    hosts,
+    loading = false,
+  }: { reservations: DhcpReservation[]; hosts: Device[]; loading?: boolean } = $props();
 
   const availableHostCount = $derived(
     new Set(
@@ -27,7 +32,13 @@
 <GlassPanel padding="lg" class="relative z-[5] overflow-visible">
   <PanelHeader eyebrow="DHCP" title="Static reservations">
     {#snippet actions()}
-      <Badge tone="neutral">{reservations.length} total</Badge>
+      {#if loading && reservations.length === 0}
+        <Badge tone="neutral">
+          <span class="inline-block h-[0.7rem] w-16 animate-pulse rounded bg-white/10" aria-hidden="true"></span>
+        </Badge>
+      {:else}
+        <Badge tone="neutral">{reservations.length} total</Badge>
+      {/if}
     {/snippet}
   </PanelHeader>
 
@@ -45,9 +56,12 @@
     {/if}
   </p>
 
-  {#if reservations.length > 0}
-    <div class="mb-4 grid gap-[0.55rem]">
-      {#each reservations as reservation, index (reservation.mac)}
+  {#if loading && reservations.length === 0}
+    <LoadingBlock class="mb-4 min-h-40" />
+  {:else}
+    {#if reservations.length > 0}
+      <div class="mb-4 grid gap-[0.55rem]">
+        {#each reservations as reservation, index (reservation.mac)}
         <div class="grid gap-[0.55rem] rounded-[0.7rem] border border-border bg-surface-soft/55 px-3 py-[0.7rem]">
           <form class="grid min-w-0 gap-[0.45rem]" method="POST" action="?/reservationSave" {@attach enhanceAction}>
             <input type="hidden" name="originalMac" value={reservation.mac} />
@@ -155,4 +169,5 @@
       </FormFooter>
     </form>
   {/key}
+  {/if}
 </GlassPanel>

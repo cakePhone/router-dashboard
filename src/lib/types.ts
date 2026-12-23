@@ -299,6 +299,14 @@ export interface CapabilityEntry {
 /* Telemetry and event history                                                 */
 /* -------------------------------------------------------------------------- */
 
+export interface SignalSample {
+	t: number;
+	rsrp: number | null;
+	rsrq: number | null;
+	snr: number | null;
+	signalLevel: number | null;
+}
+
 export interface TrafficSample {
 	t: number;
 	rxSpeedBps: number | null;

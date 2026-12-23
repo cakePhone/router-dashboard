@@ -1,13 +1,12 @@
 <script lang="ts">
+  import { refreshAll } from '$app/navigation';
   import Globe from 'lucide-svelte/icons/globe';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import Badge from '../../lib/components/Badge.svelte';
   import Note from '../../lib/components/ui/Note.svelte';
   import PanelHeader from '../../lib/components/ui/PanelHeader.svelte';
   import Tabs from '../../lib/components/ui/Tabs.svelte';
   import Banner from '../../lib/components/Banner.svelte';
-  import Button from '../../lib/components/Button.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
   import GlassPanel from '../../lib/components/GlassPanel.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
@@ -17,44 +16,72 @@
   import ParentalControlsPanel from '../../lib/components/firewall/ParentalControlsPanel.svelte';
   import PortTriggeringPanel from '../../lib/components/firewall/PortTriggeringPanel.svelte';
   import VirtualServersPanel from '../../lib/components/firewall/VirtualServersPanel.svelte';
-  import type { ActionData } from '../../lib/components/firewall/types';
+  import type { ActionData, FirewallExtraData } from '../../lib/components/firewall/types';
   import { PromiseResource } from '../../lib/promise-resource.svelte';
   import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
   import { useActionToast } from '../../lib/action-feedback.svelte';
+  import { createSnapshotResource } from '../../lib/snapshot-resource.svelte';
+  import { createTopicResource } from '../../lib/realtime.svelte';
+  import { liveStore } from '../../lib/live.svelte';
+  import { buildFacts } from './facts';
+  import { FIREWALL_TOPICS } from './topics';
 
   let { data, form }: PageProps = $props();
 
   type Tone = 'neutral' | 'success' | 'warn' | 'danger' | 'accent' | 'violet';
 
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
   let activeTab = $state<'virtual' | 'trigger' | 'acl' | 'parental'>('virtual');
 
   useActionToast(() => form as ActionData | null);
 
-  const contentResource = new PromiseResource<Awaited<PageProps['data']['content']>>();
-  $effect(() => contentResource.track(data.content));
-  const content = $derived(contentResource.value);
-  const snapshot = $derived(content?.snapshot ?? null);
-  const facts = $derived(content?.facts ?? null);
-  const extraResource = new PromiseResource<Awaited<PageProps['data']['extra']>>();
+  const snapshotSource = createSnapshotResource(() => data.snapshot);
+  const snapshot = $derived(snapshotSource.snapshot);
+  const error = $derived(snapshotSource.dataError);
+  const facts = $derived(snapshot ? buildFacts(snapshot) : null);
+
+  const extraResource = new PromiseResource<FirewallExtraData>();
   $effect(() => extraResource.track(data.extra));
-  const extra = $derived(extraResource.value);
+  const interfaces = $derived(extraResource.value?.interfaces ?? []);
+  const interfacesError = $derived(extraResource.value?.interfacesError ?? null);
+
+  const virtualResource = createTopicResource<FirewallExtraData['virtualServers']>(
+    FIREWALL_TOPICS.virtualServers,
+    () => data.extra.then((extra) => extra.virtualServers),
+  );
+  const triggerResource = createTopicResource<FirewallExtraData['portTriggers']>(
+    FIREWALL_TOPICS.portTriggers,
+    () => data.extra.then((extra) => extra.portTriggers),
+  );
+  const aclResource = createTopicResource<FirewallExtraData['acl']>(
+    FIREWALL_TOPICS.acl,
+    () => data.extra.then((extra) => extra.acl),
+  );
+  const parentalResource = createTopicResource<FirewallExtraData['parental']>(
+    FIREWALL_TOPICS.parental,
+    () => data.extra.then((extra) => extra.parental),
+  );
+
+  const virtualData = $derived(virtualResource.value);
+  const triggerData = $derived(triggerResource.value);
+  const aclData = $derived(aclResource.value);
+  const parentalData = $derived(parentalResource.value);
+  const extraError = $derived(
+    virtualResource.error ??
+      triggerResource.error ??
+      aclResource.error ??
+      parentalResource.error ??
+      null,
+  );
+
   const actionData = $derived(form as ActionData | null);
   const hosts = $derived(snapshot?.devices ?? []);
-  const error = $derived(
-    content?.error ??
-      (contentResource.error
-        ? {
-            code: 'network',
-            message:
-              contentResource.error instanceof Error
-                ? contentResource.error.message
-                : 'Router snapshot failed.',
-          }
-        : null),
+
+  $effect(() =>
+    liveStore.onReconnect(() => {
+      void refreshAll();
+    }),
   );
+
   function wanFact(classification: 'cgnat' | 'private' | 'public' | 'none' | undefined): {
     badge: string;
     tone: Tone;
@@ -98,8 +125,6 @@
   }
 
   const wan = $derived(wanFact(facts?.wan.classification));
-
-  const refresh = refresher.refresh;
 </script>
 
 <svelte:head>
@@ -117,16 +142,10 @@
     {/if}
     <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={snapshot?.fetchedAt} /></span>
   {/snippet}
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
 {#if error && !snapshot}
-  <ErrorState error={error} onRetry={refresh} />
+  <ErrorState error={error} onRetry={() => { void refreshAll(); }} />
 {:else if snapshot && facts}
   {#if snapshot.warnings.length}
     <Banner tone="warn">{snapshot.warnings.join(' ')}</Banner>
@@ -288,46 +307,46 @@
         {#snippet icon()}<ShieldCheck size={18} />{/snippet}
       </PanelHeader>
 
-      {#if extraResource.error}
+      {#if extraError}
         <Banner tone="warn">
-          Policy controls could not be loaded: {extraResource.error instanceof Error
-            ? extraResource.error.message
+          Policy controls could not be loaded: {extraError instanceof Error
+            ? extraError.message
             : 'Unknown error'}.
         </Banner>
-      {:else if !extra}
-        <div class="min-h-32 animate-pulse rounded-lg bg-white/10" aria-busy="true"></div>
-      {:else}
+      {:else if virtualData && triggerData && aclData && parentalData}
         <Tabs
           bind:value={activeTab}
           items={[
-            { value: 'virtual', label: 'Virtual servers', count: extra.virtualServers.items.length },
-            { value: 'trigger', label: 'Port triggering', count: extra.portTriggers.items.length },
-            { value: 'acl', label: 'Access control', count: extra.acl.rules.length },
-            { value: 'parental', label: 'Parental controls', count: extra.parental.rules.length },
+            { value: 'virtual', label: 'Virtual servers', count: virtualData.items.length },
+            { value: 'trigger', label: 'Port triggering', count: triggerData.items.length },
+            { value: 'acl', label: 'Access control', count: aclData.rules.length },
+            { value: 'parental', label: 'Parental controls', count: parentalData.rules.length },
           ]}
         >
           {#snippet content(tab)}
             {#if tab === 'virtual'}
               <VirtualServersPanel
-                data={extra.virtualServers}
-                interfaces={extra.interfaces}
-                interfacesError={extra.interfacesError}
+                data={virtualData}
+                interfaces={interfaces}
+                interfacesError={interfacesError}
                 actionResult={actionData}
               />
             {:else if tab === 'trigger'}
               <PortTriggeringPanel
-                data={extra.portTriggers}
-                interfaces={extra.interfaces}
-                interfacesError={extra.interfacesError}
+                data={triggerData}
+                interfaces={interfaces}
+                interfacesError={interfacesError}
                 actionResult={actionData}
               />
             {:else if tab === 'acl'}
-              <AccessControlPanel data={extra.acl} hosts={hosts} actionResult={actionData} />
+              <AccessControlPanel data={aclData} hosts={hosts} actionResult={actionData} />
             {:else}
-              <ParentalControlsPanel data={extra.parental} hosts={hosts} actionResult={actionData} />
+              <ParentalControlsPanel data={parentalData} hosts={hosts} actionResult={actionData} />
             {/if}
           {/snippet}
         </Tabs>
+      {:else}
+        <div class="min-h-32 animate-pulse rounded-lg bg-white/10" aria-busy="true"></div>
       {/if}
     </GlassPanel>
 
@@ -344,7 +363,7 @@
     </GlassPanel>
   </div>
 {:else if error}
-  <ErrorState error={error} onRetry={refresh} />
+  <ErrorState error={error} onRetry={() => { void refreshAll(); }} />
 {:else}
   <PageLoading label="Loading firewall & security…" panels={4} />
 {/if}

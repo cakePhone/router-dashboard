@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
 import { checked, formString } from '../../lib/server/form';
 import {
 	addVpnClientDevice,
@@ -12,10 +13,56 @@ import {
 	setVpnClientEnabled,
 	setVpnClientEntryEnabled,
 } from '../../lib/server/features/vpn';
-import { getRouterClient } from '../../lib/server/router/client';
+import { publishState } from '../../lib/server/realtime/hub';
+import { getRouterClient, type RouterClient } from '../../lib/server/router/client';
 import { toApiError } from '../../lib/server/router/errors';
 import { getTelemetryStore } from '../../lib/server/telemetry/store';
 import type { Actions, PageServerLoad } from './$types';
+
+const CERT_WATCH_INTERVAL_MS = 1_500;
+const CERT_WATCH_MAX_ATTEMPTS = 40;
+
+let certWatchTimer: ReturnType<typeof setTimeout> | null = null;
+let certWatchToken = 0;
+
+function stopCertWatch(): void {
+	certWatchToken += 1;
+	if (certWatchTimer !== null) {
+		clearTimeout(certWatchTimer);
+		certWatchTimer = null;
+	}
+}
+
+function scheduleCertWatch(client: RouterClient): void {
+	stopCertWatch();
+	const token = certWatchToken;
+	let attemptsLeft = CERT_WATCH_MAX_ATTEMPTS;
+
+	function scheduleNext(): void {
+		if (token !== certWatchToken || attemptsLeft <= 0) return;
+		certWatchTimer = setTimeout(() => {
+			certWatchTimer = null;
+			void poll();
+		}, CERT_WATCH_INTERVAL_MS);
+		certWatchTimer.unref?.();
+	}
+
+	async function poll(): Promise<void> {
+		if (token !== certWatchToken) return;
+		attemptsLeft -= 1;
+		try {
+			const next = await loadVpn(client);
+			if (token !== certWatchToken) return;
+			publishState(REALTIME_TOPICS.vpnData, next);
+			if (next.openVpnServer.certificateReady) return;
+		} catch {
+			// Transient router errors are retried on the next bounded tick.
+		}
+		scheduleNext();
+	}
+
+	scheduleNext();
+}
 
 function done(client: { mode: string }, message: string): string {
 	return client.mode === 'mock' ? `${message} (demo)` : message;
@@ -50,6 +97,8 @@ export const actions: Actions = {
 				title: 'OpenVPN server settings updated',
 				detail: checked(form, 'enabled') ? 'OpenVPN server enabled.' : 'OpenVPN server disabled.',
 			});
+			const next = await loadVpn(client);
+			publishState(REALTIME_TOPICS.vpnData, next);
 			return {
 				success: done(client, 'OpenVPN server settings saved.'),
 				action: 'saveOpenVpn',
@@ -69,11 +118,16 @@ export const actions: Actions = {
 				title: 'OpenVPN certificate generation requested',
 				detail: result.generating ? 'Certificate generation in progress.' : 'Certificate ready.',
 			});
+			const next = await loadVpn(client);
+			publishState(REALTIME_TOPICS.vpnData, next);
+			if (result.generating || !next.openVpnServer.certificateReady) {
+				scheduleCertWatch(client);
+			}
 			const message = result.generating
-				? 'Certificate generation is still in progress. Refresh in a moment.'
+				? 'Certificate generation is still in progress. The status will update automatically.'
 				: result.ready
 					? 'OpenVPN certificate generated.'
-					: 'Certificate generation requested. Refresh to check its status.';
+					: 'Certificate generation requested. The status will update automatically.';
 			return { success: done(client, message), action: 'generateCertificate' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'generateCertificate' });
@@ -92,6 +146,8 @@ export const actions: Actions = {
 				title: `VPN client ${enabled ? 'enabled' : 'disabled'}`,
 				detail: 'Master VPN client switch changed.',
 			});
+			const next = await loadVpn(client);
+			publishState(REALTIME_TOPICS.vpnData, next);
 			return {
 				success: done(client, `VPN client ${enabled ? 'enabled' : 'disabled'}.`),
 				action: 'toggleVpnClient',
@@ -125,6 +181,8 @@ export const actions: Actions = {
 				title: `VPN ${saved.type.toUpperCase()} profile ${mode === 'add' ? 'added' : 'updated'}`,
 				detail: saved.description,
 			});
+			const next = await loadVpn(client);
+			publishState(REALTIME_TOPICS.vpnData, next);
 			return {
 				success: done(client, mode === 'add' ? 'VPN profile added.' : 'VPN profile updated.'),
 				action: 'saveClient',
@@ -145,6 +203,8 @@ export const actions: Actions = {
 				formString(form, 'stack').trim(),
 				enabled,
 			);
+			const next = await loadVpn(client);
+			publishState(REALTIME_TOPICS.vpnData, next);
 			return {
 				success: done(client, `VPN profile ${enabled ? 'enabled' : 'disabled'}.`),
 				action: 'toggleEntry',
@@ -169,6 +229,8 @@ export const actions: Actions = {
 				title: 'VPN profile deleted',
 				detail: removed.description,
 			});
+			const next = await loadVpn(client);
+			publishState(REALTIME_TOPICS.vpnData, next);
 			return {
 				success: done(client, `VPN profile "${removed.description}" deleted.`),
 				action: 'deleteClient',
@@ -187,6 +249,8 @@ export const actions: Actions = {
 				formString(form, 'mac').trim(),
 				checked(form, 'enabled'),
 			);
+			const next = await loadVpn(client);
+			publishState(REALTIME_TOPICS.vpnData, next);
 			return {
 				success: done(client, `Device ${added.mac} added to VPN access list.`),
 				action: 'addDevice',
@@ -202,6 +266,8 @@ export const actions: Actions = {
 		const enabled = formString(form, 'enabled') === '1';
 		try {
 			await setVpnClientDeviceEnabled(client, formString(form, 'stack').trim(), enabled);
+			const next = await loadVpn(client);
+			publishState(REALTIME_TOPICS.vpnData, next);
 			return {
 				success: done(client, `VPN device access ${enabled ? 'enabled' : 'disabled'}.`),
 				action: 'toggleDevice',
@@ -216,6 +282,8 @@ export const actions: Actions = {
 		const client = getRouterClient();
 		try {
 			await deleteVpnClientDevice(client, formString(form, 'stack').trim());
+			const next = await loadVpn(client);
+			publishState(REALTIME_TOPICS.vpnData, next);
 			return {
 				success: done(client, 'VPN device removed from access list.'),
 				action: 'deleteDevice',

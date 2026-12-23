@@ -3,6 +3,7 @@
   import Badge from '../Badge.svelte';
   import RelativeTime from '../RelativeTime.svelte';
   import { liveStore } from '../../live.svelte';
+  import type { PromiseResource } from '../../promise-resource.svelte';
   import type { RouterMode, TrafficSample } from '../../types';
 
   let {
@@ -10,10 +11,12 @@
     latestSample,
   }: {
     mode: RouterMode;
-    latestSample: Promise<TrafficSample | null>;
+    latestSample: PromiseResource<TrafficSample | null>;
   } = $props();
 
   const snapshot = $derived(liveStore.snapshot);
+  const sample = $derived(latestSample.value);
+  const sampleLoading = $derived(latestSample.loading && latestSample.value === null);
   const connected = $derived(
     Boolean(snapshot && (snapshot.lte.connected || snapshot.wan.connected)),
   );
@@ -34,15 +37,11 @@
 <span class="inline-flex items-center gap-[0.3rem] text-[0.76rem] text-dim">
   <Clock size={13} />
   Last sample
-  {#await latestSample}
+  {#if sampleLoading}
     <span class="h-[0.8rem] w-[3.25rem] animate-pulse rounded bg-white/10" aria-hidden="true"></span>
-  {:then sample}
-    {#if sample}
-      <RelativeTime iso={new Date(sample.t).toISOString()} />
-    {:else}
-      -
-    {/if}
-  {:catch}
+  {:else if sample}
+    <RelativeTime iso={new Date(sample.t).toISOString()} />
+  {:else}
     -
-  {/await}
+  {/if}
 </span>

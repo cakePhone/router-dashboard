@@ -16,9 +16,11 @@
   import PanelHeader from '../ui/PanelHeader.svelte';
   import Select from '../ui/Select.svelte';
   import { formatBytes } from '../../format';
+  import type { PromiseResource } from '../../promise-resource.svelte';
   import type { LteDataSettings } from './types';
 
-  let { data }: { data: Promise<LteDataSettings> } = $props();
+  let { data }: { data: PromiseResource<LteDataSettings> } = $props();
+  const config = $derived(data.value);
 
   const MB = 1_048_576;
   const GB = 1_073_741_824;
@@ -42,9 +44,11 @@
     {#snippet icon()}<Gauge size={18} />{/snippet}
   </PanelHeader>
 
-  {#await data}
+  {#if data.loading && !config}
     <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
-  {:then config}
+  {:else if data.error && !config}
+    <LoadError message="Could not load data settings." error={data.error} />
+  {:else if config}
     <div class="mb-2.5 flex flex-wrap items-center gap-2.5">
       <Badge tone={config.enabled ? 'success' : 'neutral'} dot>
         {config.enabled ? 'Data limit on' : 'Data limit off'}
@@ -196,7 +200,5 @@
         <Button variant="primary" type="submit">Save data settings</Button>
       </FormFooter>
     </form>
-  {:catch error}
-    <LoadError message="Could not load data settings." {error} />
-  {/await}
+  {/if}
 </GlassPanel>

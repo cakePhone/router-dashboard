@@ -1,6 +1,8 @@
 import { fail } from '@sveltejs/kit';
+import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
 import { getRouterClient } from '../../lib/server/router/client';
 import { toApiError } from '../../lib/server/router/errors';
+import { publishState } from '../../lib/server/realtime/hub';
 import { getTelemetryStore } from '../../lib/server/telemetry/store';
 import {
 	addWirelessSchedule,
@@ -16,6 +18,7 @@ import {
 } from '../../lib/server/features/wifi-extra';
 import type { Actions } from './$types';
 import { checked, formString } from '../../lib/server/form';
+import { WIFI_TOPICS } from './topics';
 
 export const load = () => {
 	const client = getRouterClient();
@@ -32,13 +35,16 @@ export const actions: Actions = {
 		const enabled = form.get('enabled') === '1';
 
 		try {
-			await getRouterClient().setWifiEnabled(id, enabled);
+			const client = getRouterClient();
+			await client.setWifiEnabled(id, enabled);
 			getTelemetryStore().addEvent({
 				type: 'wifi',
 				severity: 'info',
 				title: `Wi-Fi radio ${enabled ? 'enabled' : 'disabled'}`,
 				detail: id,
 			});
+			const snapshot = await client.getSnapshotSafe();
+			publishState(REALTIME_TOPICS.snapshot, snapshot);
 			return {
 				success: `${id.startsWith('guest') ? 'Guest' : 'Host'} Wi-Fi ${enabled ? 'enabled' : 'disabled'}.`,
 				action: 'toggleWifi',
@@ -62,6 +68,8 @@ export const actions: Actions = {
 					? 'Wi-Fi Protected Setup enabled; SSID broadcast is required.'
 					: 'Wi-Fi Protected Setup disabled.',
 			});
+			const next = await loadWifiExtra(getRouterClient());
+			publishState(WIFI_TOPICS.wps, next.wps);
 			return {
 				success: `WPS ${enabled ? 'enabled' : 'disabled'}.`,
 				action: 'toggleWps',
@@ -92,6 +100,8 @@ export const actions: Actions = {
 				title: 'Advanced Wi-Fi settings updated',
 				detail: `Beacon ${input.beaconInterval} ms, DTIM ${input.dtimInterval}, WMM ${input.wmm ? 'on' : 'off'}, AP isolation ${input.isolateClients ? 'on' : 'off'}.`,
 			});
+			const next = await loadWifiExtra(getRouterClient());
+			publishState(WIFI_TOPICS.advanced, next.advanced);
 			return { success: 'Advanced Wi-Fi settings saved.', action: 'saveAdvanced' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'saveAdvanced' });
@@ -117,6 +127,8 @@ export const actions: Actions = {
 				title: 'Host Wi-Fi radio settings updated',
 				detail: `Mode ${input.standard}, width ${input.bandwidth}, TX power ${input.transmitPower}%. Clients may reconnect.`,
 			});
+			const next = await loadWifiExtra(getRouterClient());
+			publishState(WIFI_TOPICS.radio, next.radio);
 			return {
 				success: 'Host Wi-Fi radio settings saved. Clients may need to reconnect.',
 				action: 'saveRadio',
@@ -142,6 +154,8 @@ export const actions: Actions = {
 				title: 'Guest network access updated',
 				detail: `LAN access ${input.lanAccess ? 'on' : 'off'}, USB sharing ${input.usbAccess ? 'on' : 'off'}, clients ${input.eachOtherAccess ? 'can' : 'cannot'} see each other.`,
 			});
+			const next = await loadWifiExtra(getRouterClient());
+			publishState(WIFI_TOPICS.guestAccess, next.guestAccess);
 			return { success: 'Guest network access saved.', action: 'saveGuestAccess' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'saveGuestAccess' });
@@ -162,6 +176,8 @@ export const actions: Actions = {
 					? 'Wireless radios follow the configured off schedule.'
 					: 'Wireless schedule ignored.',
 			});
+			const next = await loadWifiExtra(getRouterClient());
+			publishState(WIFI_TOPICS.schedule, next.schedule);
 			return {
 				success: `Wireless schedule ${enabled ? 'enabled' : 'disabled'}.`,
 				action: 'toggleSchedule',
@@ -195,6 +211,8 @@ export const actions: Actions = {
 				title: stack ? 'Wireless schedule updated' : 'Wireless schedule added',
 				detail: `Wireless off ${input.everyday ? 'every day' : input.days.join(', ')} from ${formString(form, 'start')}–${formString(form, 'end')}.`,
 			});
+			const next = await loadWifiExtra(client);
+			publishState(WIFI_TOPICS.schedule, next.schedule);
 			return {
 				success: stack ? 'Wireless schedule updated.' : 'Wireless schedule added.',
 				action: 'saveSchedule',
@@ -216,6 +234,8 @@ export const actions: Actions = {
 				title: 'Wireless schedule deleted',
 				detail: 'A wireless off schedule entry was removed.',
 			});
+			const next = await loadWifiExtra(getRouterClient());
+			publishState(WIFI_TOPICS.schedule, next.schedule);
 			return { success: 'Wireless schedule deleted.', action: 'deleteSchedule' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'deleteSchedule' });

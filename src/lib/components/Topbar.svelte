@@ -1,18 +1,18 @@
 <script lang="ts">
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import RouterIcon from 'lucide-svelte/icons/router';
   import type { RouterMode } from '../types';
   import Badge from './Badge.svelte';
-  import Button from './Button.svelte';
-  import { createRefresher } from '../refresh.svelte';
+  import { liveStore } from '../live.svelte';
 
   let { section, mode }: { section: string; mode: RouterMode } = $props();
   const modeLabel = $derived(mode === 'mock' ? 'Demo data' : 'Setup needed');
   const modeTone = $derived(mode === 'mock' ? 'violet' : 'warn');
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
-
-  const refresh = refresher.refresh;
+  const connectionLabel = $derived(
+    liveStore.connected ? 'Live' : liveStore.error ? 'Unavailable' : 'Connecting',
+  );
+  const connectionTone = $derived(
+    liveStore.connected ? 'success' : liveStore.error ? 'warn' : 'neutral',
+  );
 </script>
 
 <header class="glass glass-strong sticky top-3 z-20 mx-4 mt-3 rounded-lg max-[980px]:top-2 max-[980px]:mx-2 max-[980px]:mt-2">
@@ -35,11 +35,11 @@
     <div class="flex shrink-0 items-center gap-1.5">
       {#if mode !== 'live'}
         <Badge tone={modeTone} dot>{modeLabel}</Badge>
+      {:else}
+        <span role="status" aria-live="polite">
+          <Badge tone={connectionTone} dot>{connectionLabel}</Badge>
+        </span>
       {/if}
-      <Button variant="ghost" size="sm" class="max-sm:size-11 max-sm:px-0" onclick={refresh} loading={refreshing} ariaLabel="Refresh data">
-        {#if !refreshing}<RefreshCw size={16} />{/if}
-        <span class="max-[640px]:hidden">Refresh</span>
-      </Button>
     </div>
   </div>
 </header>

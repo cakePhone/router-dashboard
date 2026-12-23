@@ -1,8 +1,6 @@
 <script lang="ts">
   import Cloud from 'lucide-svelte/icons/cloud';
   import ExternalLink from 'lucide-svelte/icons/external-link';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
-  import { invalidateAll } from '$app/navigation';
   import Badge from '../Badge.svelte';
   import Button from '../Button.svelte';
   import GlassPanel from '../GlassPanel.svelte';
@@ -13,12 +11,19 @@
   import { pushToast } from '../../toasts.svelte';
   import type { CloudAccountStatus, CloudBootstrap } from '../../types';
 
-  let { cloudStatus }: { cloudStatus: Promise<CloudAccountStatus> } = $props();
+  let {
+    cloudStatus,
+    loading,
+    error,
+  }: {
+    cloudStatus: CloudAccountStatus | null;
+    loading: boolean;
+    error: unknown;
+  } = $props();
 
   type VerifyResult = { bindStatus: number; role: number; ret: number };
 
-  let account = $state<CloudAccountStatus | null>(null);
-  let loadError = $state<string | null>(null);
+  let localAccount = $state<CloudAccountStatus | null>(null);
   let cloudOrigin = $state('');
   let deviceToken = $state('');
   let deviceModel = $state('MB115-4G');
@@ -28,21 +33,12 @@
   let cloudError = $state<string | null>(null);
   let cloudUser = $state<{ username: string; token: string } | null>(null);
 
+  const account = $derived(localAccount ?? cloudStatus);
+
   $effect(() => {
-    let cancelled = false;
-    loadError = null;
-    cloudStatus
-      .then((status) => {
-        if (!cancelled) account = status;
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          loadError = error instanceof Error ? error.message : 'Could not read cloud status.';
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
+    // A settingsCloud topic push is authoritative; drop any local API override.
+    void cloudStatus;
+    localAccount = null;
   });
 
   const mockMode = $derived(account !== null && !account.available);
@@ -82,7 +78,7 @@
         status: CloudAccountStatus | null;
         bootstrap: CloudBootstrap | null;
       }>();
-      if (payload.status) account = payload.status;
+      if (payload.status) localAccount = payload.status;
       return payload.status;
     } catch (error) {
       cloudError = error instanceof Error ? error.message : 'Could not refresh cloud status.';
@@ -105,7 +101,7 @@
         status: CloudAccountStatus | null;
         bootstrap: CloudBootstrap | null;
       }>();
-      if (payload.status) account = payload.status;
+      if (payload.status) localAccount = payload.status;
       if (!payload.bootstrap) {
         cloudError = 'Mercusys ID requires a live router connection.';
         return;
@@ -190,12 +186,18 @@
         body: JSON.stringify({ action: 'verify', email, token }),
       });
 
+      let status: CloudAccountStatus | null = null;
       if (verify.bindStatus === 2) {
-        await apiRequest({
+        const login = await apiRequest<{
+          ok: boolean;
+          email?: string;
+          status?: CloudAccountStatus | null;
+        }>({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'login', email, token }),
         });
+        status = login.status ?? null;
       } else if (verify.bindStatus === 3 && verify.role !== 1) {
         throw new Error('This router is bound to a different Mercusys ID.');
       } else if (verify.bindStatus !== 1 && verify.bindStatus !== 3) {
@@ -205,8 +207,10 @@
       cloudUser = { username: email, token };
       const next = moduleUrl('devicePages&page=account');
       if (next) iframeSrc = next;
-      if (account) {
-        account = {
+      if (status) {
+        localAccount = status;
+      } else if (account) {
+        localAccount = {
           ...account,
           loggedIn: true,
           bindStatus: verify.bindStatus === 2 ? 1 : verify.bindStatus,
@@ -224,14 +228,15 @@
     busy = 'unbind';
     cloudError = null;
     try {
-      await apiRequest({
+      const result = await apiRequest<{ ok: boolean; status?: CloudAccountStatus | null }>({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'unbind' }),
       });
       closeCloud();
+      if (result.status) localAccount = result.status;
       pushToast('success', 'Mercusys ID unbound from the router.');
-      await invalidateAll();
+      if (!result.status) await refreshStatus();
     } catch (error) {
       cloudError = error instanceof Error ? error.message : 'Could not unbind Mercusys ID.';
     } finally {
@@ -307,10 +312,12 @@
     {#snippet icon()}<Cloud size={18} />{/snippet}
   </PanelHeader>
 
-  {#if loadError}
-    <LoadError message="Could not load Mercusys ID status." error={loadError} />
-  {:else if !account}
-    <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
+  {#if !account}
+    {#if loading}
+      <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
+    {:else}
+      <LoadError message="Could not load Mercusys ID status." {error} />
+    {/if}
   {:else}
     {#if account.nickname}
       <p class="mb-2 text-[0.85rem] font-semibold">{account.nickname}</p>
@@ -352,9 +359,6 @@
         {:else}
           <Button variant="ghost" onclick={closeCloud}>Close cloud panel</Button>
         {/if}
-        <Button variant="soft" onclick={() => void refreshStatus()} loading={busy === 'status'}>
-          <RefreshCw size={16} /> Refresh status
-        </Button>
       </div>
 
       {#if cloudError}

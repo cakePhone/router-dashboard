@@ -16,9 +16,11 @@
   import LoadingBlock from '../ui/LoadingBlock.svelte';
   import Note from '../ui/Note.svelte';
   import PanelHeader from '../ui/PanelHeader.svelte';
+  import type { PromiseResource } from '../../promise-resource.svelte';
   import type { SimPinState } from './types';
 
-  let { sim }: { sim: Promise<SimPinState> } = $props();
+  let { sim }: { sim: PromiseResource<SimPinState> } = $props();
+  const state = $derived(sim.value);
 
   function statusTone(status: number): 'success' | 'warn' | 'danger' | 'neutral' | 'accent' {
     if (status === 3 || status === 5) return 'success';
@@ -35,9 +37,11 @@
     {#snippet icon()}<ShieldCheck size={18} />{/snippet}
   </PanelHeader>
 
-  {#await sim}
+  {#if sim.loading && !state}
     <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
-  {:then state}
+  {:else if sim.error && !state}
+    <LoadError message="Could not load SIM PIN state." error={sim.error} />
+  {:else if state}
     <div class="mb-2.5 flex flex-wrap items-center gap-2.5">
       <Badge tone={statusTone(state.status)} dot>{state.statusLabel}</Badge>
       <Badge tone={state.autoUnlock ? 'accent' : 'neutral'}>
@@ -401,10 +405,8 @@
       </form>
     {:else}
       <Note class="mt-3">
-        PIN and PUK actions are unavailable in this SIM state. Check the SIM card and refresh.
+        PIN and PUK actions are unavailable in this SIM state. Check the SIM card and try again.
       </Note>
     {/if}
-  {:catch error}
-    <LoadError message="Could not load SIM PIN state." {error} />
-  {/await}
+  {/if}
 </GlassPanel>

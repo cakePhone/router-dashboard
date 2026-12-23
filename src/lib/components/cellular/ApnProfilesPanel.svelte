@@ -17,6 +17,7 @@
   import PanelHeader from '../ui/PanelHeader.svelte';
   import Select from '../ui/Select.svelte';
   import { cn } from '../../utils/cn';
+  import type { PromiseResource } from '../../promise-resource.svelte';
   import ConfirmButton from '../ui/ConfirmButton.svelte';
   import {
     APN_TYPE_LABELS,
@@ -26,7 +27,8 @@
     type ApnProfile,
   } from './types';
 
-  let { apn }: { apn: Promise<ApnConfiguration> } = $props();
+  let { apn }: { apn: PromiseResource<ApnConfiguration> } = $props();
+  const config = $derived(apn.value);
 
   const PDP_OPTIONS = [0, 1, 2] as const;
   const APN_TYPE_OPTIONS = [0, 1] as const;
@@ -125,9 +127,11 @@
   </Note>
 
 
-  {#await apn}
+  {#if apn.loading && !config}
     <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
-  {:then config}
+  {:else if apn.error && !config}
+    <LoadError message="Could not load APN profiles." error={apn.error} />
+  {:else if config}
     <div class="grid gap-[0.65rem]">
       {#each config.profiles as profile (profile.profileId)}
         <div
@@ -242,7 +246,5 @@
         The maximum of {config.maxProfiles} custom APN profiles is configured.
       </p>
     {/if}
-  {:catch error}
-    <LoadError message="Could not load APN profiles." {error} />
-  {/await}
+  {/if}
 </GlassPanel>

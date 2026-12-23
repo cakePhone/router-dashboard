@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { refreshAll } from '$app/navigation';
   import { enhanceAction } from '../../lib/attachments';
   import Cable from 'lucide-svelte/icons/cable';
   import ChevronDown from 'lucide-svelte/icons/chevron-down';
@@ -8,7 +9,6 @@
   import Laptop from 'lucide-svelte/icons/laptop';
   import Plug from 'lucide-svelte/icons/plug';
   import Printer from 'lucide-svelte/icons/printer';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import Save from 'lucide-svelte/icons/save';
   import Search from 'lucide-svelte/icons/search';
   import Shield from 'lucide-svelte/icons/shield';
@@ -46,9 +46,18 @@
     formatRelativeTime,
   } from '../../lib/format';
   import { PromiseResource } from '../../lib/promise-resource.svelte';
-  import type { ApiError, ConnectionKind, StoredDevice } from '../../lib/types';
+  import { createTopicResource } from '../../lib/realtime.svelte';
+  import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
+  import { liveStore } from '../../lib/live.svelte';
+  import type {
+    ApiError,
+    ConnectionKind,
+    Device,
+    DeviceMetadata,
+    RouterSnapshot,
+    StoredDevice,
+  } from '../../lib/types';
   import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
   import { useActionToast } from '../../lib/action-feedback.svelte';
 
   let { data, form }: PageProps = $props();
@@ -59,8 +68,78 @@
   let query = $state('');
   let filter = $state<Filter>('all');
   let groupFilter = $state('all');
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
+
+  function normalizeMac(value: string | undefined): string {
+    return (value ?? '').trim().replace(/-/g, ':').toUpperCase();
+  }
+
+  function sortDevices(devices: StoredDevice[]): StoredDevice[] {
+    return devices.sort((a, b) => {
+      if (a.present !== b.present) return a.present ? -1 : 1;
+      const aName = (a.alias || a.current?.hostname || a.lastHostname || a.mac).toLowerCase();
+      const bName = (b.alias || b.current?.hostname || b.lastHostname || b.mac).toLowerCase();
+      return aName.localeCompare(bName) || a.mac.localeCompare(b.mac);
+    });
+  }
+
+  function mergeSnapshotDevices(
+    base: StoredDevice[],
+    snapshot: RouterSnapshot | null,
+  ): StoredDevice[] {
+    if (!snapshot) return base;
+    const parsedAt = Date.parse(snapshot.fetchedAt);
+    const snapshotAt = Number.isFinite(parsedAt) ? parsedAt : undefined;
+    const currentByMac = new Map<string, Device>();
+    for (const device of snapshot.devices) {
+      const mac = normalizeMac(device.mac);
+      if (!mac) continue;
+      currentByMac.set(mac, { ...device, mac });
+    }
+
+    const seen = new Set<string>();
+    const next: StoredDevice[] = base.map((stored) => {
+      const mac = normalizeMac(stored.mac);
+      seen.add(mac);
+      const current = currentByMac.get(mac);
+      if (!current) {
+        if (!stored.present && stored.current === undefined) return stored;
+        return { ...stored, mac, present: false, online: false, current: undefined };
+      }
+      const currentIp = current.ip && current.ip !== '0.0.0.0' ? current.ip : undefined;
+      return {
+        ...stored,
+        mac,
+        current,
+        present: true,
+        online: true,
+        lastIp: currentIp ?? stored.lastIp,
+        lastHostname: current.hostname || stored.lastHostname,
+        lastConnection: current.connection ?? stored.lastConnection,
+        lastSeen: snapshotAt ?? stored.lastSeen,
+        trafficUsage: current.trafficUsage ?? stored.trafficUsage,
+      };
+    });
+
+    for (const [mac, current] of currentByMac) {
+      if (seen.has(mac)) continue;
+      const currentIp = current.ip && current.ip !== '0.0.0.0' ? current.ip : undefined;
+      next.push({
+        mac,
+        present: true,
+        online: true,
+        current,
+        firstSeen: snapshotAt,
+        lastSeen: snapshotAt,
+        lastIp: currentIp,
+        lastHostname: current.hostname || undefined,
+        lastConnection: current.connection,
+        trafficUsage: current.trafficUsage,
+        presence: [],
+      });
+    }
+
+    return sortDevices(next);
+  }
 
   function effectiveConnection(device: StoredDevice): ConnectionKind {
     return device.current?.connection ?? device.lastConnection ?? 'unknown';
@@ -131,6 +210,10 @@
 
   const contentResource = new PromiseResource<Awaited<PageProps['data']['content']>>();
   $effect(() => contentResource.track(data.content));
+  const devicesTopic = createTopicResource<StoredDevice[]>(
+    REALTIME_TOPICS.devicesList,
+    () => data.content.then((value) => value.devices),
+  );
   const content = $derived(contentResource.value);
   const dataError = $derived.by((): ApiError | null => {
     if (content?.error) return content.error;
@@ -146,8 +229,27 @@
     return null;
   });
 
-  const snapshot = $derived(content?.snapshot ?? null);
-  const devices = $derived(content?.devices ?? []);
+  $effect(() =>
+    liveStore.onTopic<DeviceMetadata>(REALTIME_TOPICS.telemetryDevice, (metadata) => {
+      const current = devicesTopic.value;
+      if (!current) return;
+      const mac = normalizeMac(metadata.mac);
+      if (!mac) return;
+      let found = false;
+      const next = current.map((device) => {
+        if (normalizeMac(device.mac) !== mac) return device;
+        found = true;
+        return { ...device, mac, alias: metadata.alias, group: metadata.group };
+      });
+      if (!found) return;
+      devicesTopic.set(next);
+    }),
+  );
+
+  const liveSnapshot = $derived(liveStore.snapshot);
+  const snapshot = $derived(liveSnapshot ?? content?.snapshot ?? null);
+  const baseDevices = $derived(devicesTopic.value ?? content?.devices ?? []);
+  const devices = $derived(mergeSnapshotDevices(baseDevices, liveSnapshot));
   const presentDevices = $derived(devices.filter((device) => device.present));
   const offlineDevices = $derived(devices.filter((device) => !device.present));
 
@@ -236,8 +338,6 @@
   });
 
   useActionToast(() => form as ActionData | null);
-
-  const refresh = refresher.refresh;
 </script>
 
 <svelte:head>
@@ -256,19 +356,12 @@
     <span class="text-[0.74rem] text-dim">{presentDevices.length} online · {devices.length} known</span>
     <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={snapshot?.fetchedAt} /></span>
   {/snippet}
-
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
 {#if !content && !dataError}
   <PageLoading label="Loading devices…" panels={5} />
 {:else if dataError && devices.length === 0}
-  <ErrorState error={dataError} onRetry={refresh} />
+  <ErrorState error={dataError} onRetry={() => { void refreshAll(); }} />
 {:else}
   {#if dataError}
     <Banner tone="warn">

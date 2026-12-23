@@ -22,62 +22,24 @@ import {
 import { checked, formString } from '../../lib/server/form';
 import { getRouterClient } from '../../lib/server/router/client';
 import { toApiError } from '../../lib/server/router/errors';
-import { isCgnatAddress, isPrivateAddress, isValidIpv4 } from '../../lib/server/router/protocol';
+import { publishState } from '../../lib/server/realtime/hub';
+import type { FirewallExtraData } from '../../lib/components/firewall/types';
 import type { Actions, PageServerLoad } from './$types';
-import type { RouterSnapshot } from '../../lib/types';
+import { FIREWALL_TOPICS } from './topics';
 
-type WanClassification = 'cgnat' | 'private' | 'public' | 'none';
-
-function classifyWan(ip: string | undefined): WanClassification {
-	if (!ip || !isValidIpv4(ip)) return 'none';
-	if (isCgnatAddress(ip)) return 'cgnat';
-	if (isPrivateAddress(ip)) return 'private';
-	return 'public';
-}
-
-function buildFacts(snapshot: RouterSnapshot) {
-	const guestBands = snapshot.wifi.filter((band) => band.guest);
-	const guestDevices = snapshot.devices.filter(
-		(device) => device.connection === 'guest-2g' || device.connection === 'guest-5g',
-	);
-	const ipv6Enabled = snapshot.ipv6?.enabled ?? snapshot.wan.ipv6Enabled ?? null;
-
-	return {
-		wan: {
-			ipv4: snapshot.wan.ipv4 ?? null,
-			connected: snapshot.wan.connected,
-			classification: classifyWan(snapshot.wan.ipv4),
-		},
-		guest: {
-			reported: guestBands.length > 0,
-			enabled: guestBands.some((band) => band.enabled),
-			enabledCount: guestBands.filter((band) => band.enabled).length,
-			total: guestBands.length,
-			clients: guestDevices.length,
-		},
-		ipv6: {
-			enabled: ipv6Enabled,
-			connected: snapshot.ipv6?.connected ?? null,
-			address: snapshot.ipv6?.address ?? snapshot.wan.ipv6 ?? null,
-		},
-	};
+async function publishFirewallSlice<T>(
+	topic: string,
+	select: (extra: FirewallExtraData) => T,
+): Promise<void> {
+	const extra = await loadFirewallExtra();
+	publishState(topic, select(extra));
 }
 
 export const load: PageServerLoad = () => {
-	const content = getRouterClient()
-		.getSnapshotSafe()
-		.then((result) => {
-			const snapshot = result.ok ? result.data : null;
-			return {
-				snapshot,
-				error: result.ok ? null : result.error,
-				facts: snapshot ? buildFacts(snapshot) : null,
-			};
-		});
-
-	const extra = loadFirewallExtra();
-
-	return { content, extra };
+	return {
+		snapshot: getRouterClient().getSnapshotSafe(),
+		extra: loadFirewallExtra(),
+	};
 };
 
 export const actions: Actions = {
@@ -95,6 +57,7 @@ export const actions: Actions = {
 				internalClient: formString(form, 'internalClient'),
 				enabled: checked(form, 'enabled'),
 			});
+			await publishFirewallSlice(FIREWALL_TOPICS.virtualServers, (extra) => extra.virtualServers);
 			return { success: 'Port forwarding rule saved.', action: 'vsSave' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'vsSave' });
@@ -106,6 +69,7 @@ export const actions: Actions = {
 		const id = formString(form, 'id');
 		try {
 			await deleteVirtualServer(id);
+			await publishFirewallSlice(FIREWALL_TOPICS.virtualServers, (extra) => extra.virtualServers);
 			return { success: 'Port forwarding rule deleted.', action: 'vsDelete' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'vsDelete' });
@@ -116,6 +80,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			await toggleVirtualServer(formString(form, 'id'), checked(form, 'enabled'));
+			await publishFirewallSlice(FIREWALL_TOPICS.virtualServers, (extra) => extra.virtualServers);
 			return { success: 'Port forwarding rule updated.', action: 'vsToggle' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'vsToggle' });
@@ -136,6 +101,7 @@ export const actions: Actions = {
 				openProtocol: formString(form, 'openProtocol'),
 				enabled: checked(form, 'enabled'),
 			});
+			await publishFirewallSlice(FIREWALL_TOPICS.portTriggers, (extra) => extra.portTriggers);
 			return { success: 'Port triggering rule saved.', action: 'ptSave' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'ptSave' });
@@ -146,6 +112,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			await deletePortTrigger(formString(form, 'id'));
+			await publishFirewallSlice(FIREWALL_TOPICS.portTriggers, (extra) => extra.portTriggers);
 			return { success: 'Port triggering rule deleted.', action: 'ptDelete' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'ptDelete' });
@@ -156,6 +123,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			await togglePortTrigger(formString(form, 'id'), checked(form, 'enabled'));
+			await publishFirewallSlice(FIREWALL_TOPICS.portTriggers, (extra) => extra.portTriggers);
 			return { success: 'Port triggering rule updated.', action: 'ptToggle' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'ptToggle' });
@@ -173,6 +141,7 @@ export const actions: Actions = {
 				kind: formString(form, 'kind'),
 				enabled: checked(form, 'enabled'),
 			});
+			await publishFirewallSlice(FIREWALL_TOPICS.acl, (extra) => extra.acl);
 			return { success: 'Access control rule saved.', action: 'aclSave' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'aclSave' });
@@ -183,6 +152,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			await deleteAclRule(formString(form, 'id'));
+			await publishFirewallSlice(FIREWALL_TOPICS.acl, (extra) => extra.acl);
 			return { success: 'Access control rule deleted.', action: 'aclDelete' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'aclDelete' });
@@ -193,6 +163,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			await toggleAclRule(formString(form, 'id'), checked(form, 'enabled'));
+			await publishFirewallSlice(FIREWALL_TOPICS.acl, (extra) => extra.acl);
 			return { success: 'Access control rule updated.', action: 'aclToggle' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'aclToggle' });
@@ -206,6 +177,7 @@ export const actions: Actions = {
 				enabled: checked(form, 'enabled'),
 				mode: formString(form, 'mode'),
 			});
+			await publishFirewallSlice(FIREWALL_TOPICS.acl, (extra) => extra.acl);
 			return { success: 'Access control settings saved.', action: 'aclSettings' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'aclSettings' });
@@ -224,6 +196,7 @@ export const actions: Actions = {
 				enabled: checked(form, 'enabled'),
 				schedule: parseScheduleInput(formString(form, 'schedule')),
 			});
+			await publishFirewallSlice(FIREWALL_TOPICS.parental, (extra) => extra.parental);
 			return { success: 'Parental control rule saved.', action: 'parentalSave' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'parentalSave' });
@@ -234,6 +207,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			await deleteParentalRule(formString(form, 'id'));
+			await publishFirewallSlice(FIREWALL_TOPICS.parental, (extra) => extra.parental);
 			return { success: 'Parental control rule deleted.', action: 'parentalDelete' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'parentalDelete' });
@@ -244,6 +218,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			await toggleParentalRule(formString(form, 'id'), checked(form, 'enabled'));
+			await publishFirewallSlice(FIREWALL_TOPICS.parental, (extra) => extra.parental);
 			return { success: 'Parental control rule updated.', action: 'parentalToggle' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'parentalToggle' });
@@ -257,6 +232,7 @@ export const actions: Actions = {
 				parentalEnabled: checked(form, 'parentalEnabled'),
 				urlFilterEnabled: checked(form, 'urlFilterEnabled'),
 			});
+			await publishFirewallSlice(FIREWALL_TOPICS.parental, (extra) => extra.parental);
 			return { success: 'Parental control settings saved.', action: 'parentalSettings' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'parentalSettings' });
@@ -267,6 +243,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			await saveParentalUrlMode(formString(form, 'mode'));
+			await publishFirewallSlice(FIREWALL_TOPICS.parental, (extra) => extra.parental);
 			return { success: 'URL filter mode saved.', action: 'parentalUrlMode' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'parentalUrlMode' });
@@ -277,6 +254,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			await saveParentalUrls(formString(form, 'mode'), formString(form, 'urls'));
+			await publishFirewallSlice(FIREWALL_TOPICS.parental, (extra) => extra.parental);
 			return { success: 'URL filter list saved.', action: 'parentalUrls' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'parentalUrls' });

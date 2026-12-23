@@ -1,17 +1,17 @@
 <script lang="ts">
+  import { refreshAll } from '$app/navigation';
   import Activity from 'lucide-svelte/icons/activity';
   import RadioTower from 'lucide-svelte/icons/radio-tower';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
-  import Button from '../../lib/components/Button.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
   import GlassPanel from '../../lib/components/GlassPanel.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
   import DetailList from '../../lib/components/ui/DetailList.svelte';
   import DetailRow from '../../lib/components/ui/DetailRow.svelte';
   import EmptyState from '../../lib/components/ui/EmptyState.svelte';
+  import LoadError from '../../lib/components/ui/LoadError.svelte';
   import LoadingBlock from '../../lib/components/ui/LoadingBlock.svelte';
   import Note from '../../lib/components/ui/Note.svelte';
   import PageFootnote from '../../lib/components/ui/PageFootnote.svelte';
@@ -25,27 +25,25 @@
   import DataSettingsPanel from '../../lib/components/cellular/DataSettingsPanel.svelte';
   import NetworkPanel from '../../lib/components/cellular/NetworkPanel.svelte';
   import SimPinPanel from '../../lib/components/cellular/SimPinPanel.svelte';
-  import { PromiseResource } from '../../lib/promise-resource.svelte';
-  import type { ApiError, Result, RouterSnapshot } from '../../lib/types';
+  import type {
+    ApnConfiguration,
+    CellLockConfiguration,
+    LteDataSettings,
+    LteNetworkConfiguration,
+    SimPinState,
+  } from '../../lib/components/cellular/types';
+  import { untrack } from 'svelte';
+  import { liveStore } from '../../lib/live.svelte';
+  import { createTopicResource } from '../../lib/realtime.svelte';
+  import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
+  import type { ApiError, SignalSample } from '../../lib/types';
   import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
   import { useActionToast } from '../../lib/action-feedback.svelte';
   import { createSnapshotResource } from '../../lib/snapshot-resource.svelte';
 
   let { data, form }: PageProps = $props();
 
   type ActionData = { success?: string; error?: ApiError; action?: string };
-
-  type SignalSample = {
-    t: number;
-    rsrp: number | null;
-    rsrq: number | null;
-    snr: number | null;
-    signalLevel: number | null;
-  };
-
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
 
   useActionToast(() => form as ActionData | null);
 
@@ -56,10 +54,73 @@
   const lte = $derived(snapshot?.lte ?? null);
   const cell = $derived(snapshot?.servingCell ?? null);
 
-  const signalResource = new PromiseResource<SignalSample[]>();
-  $effect(() => signalResource.track(data.signalHistory as Promise<SignalSample[]>));
-  const signalHistory = $derived(signalResource.value ?? []);
-  const signalLoading = $derived(signalResource.loading && signalResource.value === null);
+  const apn = createTopicResource<ApnConfiguration>(REALTIME_TOPICS.cellularApn, () => data.apn);
+  const network = createTopicResource<LteNetworkConfiguration>(
+    REALTIME_TOPICS.cellularNetwork,
+    () => data.network,
+  );
+  const cellLock = createTopicResource<CellLockConfiguration>(
+    REALTIME_TOPICS.cellularCellLock,
+    () => data.cellLock,
+  );
+  const simPin = createTopicResource<SimPinState>(
+    REALTIME_TOPICS.cellularSimPin,
+    () => data.simPin,
+  );
+  const dataSettings = createTopicResource<LteDataSettings>(
+    REALTIME_TOPICS.cellularDataSettings,
+    () => data.dataSettings,
+  );
+
+  const HISTORY_HOURS = 24;
+  const HOUR_MS = 60 * 60 * 1000;
+
+  function mergeSignalHistory(current: SignalSample[], incoming: SignalSample[]): SignalSample[] {
+    const byTimestamp = new Map<number, SignalSample>();
+    for (const sample of current) byTimestamp.set(sample.t, sample);
+    for (const sample of incoming) byTimestamp.set(sample.t, sample);
+    const merged = [...byTimestamp.values()].sort((a, b) => a.t - b.t);
+    if (merged.length === 0) return merged;
+    const cutoff = merged[merged.length - 1].t - HISTORY_HOURS * HOUR_MS;
+    let start = 0;
+    while (start < merged.length && merged[start].t < cutoff) start += 1;
+    return start === 0 ? merged : merged.slice(start);
+  }
+
+  let signalHistory = $state.raw<SignalSample[]>([]);
+  let historyLoading = $state(true);
+  let historyError = $state<unknown>(null);
+  let historyRequest = 0;
+
+  $effect(() => {
+    const initial = data.signalHistory;
+    const request = ++historyRequest;
+    historyError = null;
+    historyLoading = untrack(() => signalHistory.length === 0);
+    Promise.resolve(initial).then(
+      (samples) => {
+        if (request !== historyRequest) return;
+        signalHistory = mergeSignalHistory(signalHistory, samples);
+        historyError = null;
+        historyLoading = false;
+      },
+      (error: unknown) => {
+        if (request !== historyRequest) return;
+        historyError = error;
+        historyLoading = false;
+      },
+    );
+  });
+
+  $effect(() =>
+    liveStore.onTopic<SignalSample>(REALTIME_TOPICS.signalSample, (sample) => {
+      signalHistory = mergeSignalHistory(signalHistory, [sample]);
+    }),
+  );
+
+  $effect(() => liveStore.onReconnect(() => { void refreshAll(); }));
+
+  const signalLoading = $derived(historyLoading && signalHistory.length === 0);
 
   function buildSeries(values: Array<number | null>, maxPoints = 96) {
     const clean = values.filter(
@@ -97,12 +158,10 @@
     };
   }
 
-  const sortedHistory = $derived([...signalHistory].sort((a, b) => a.t - b.t));
+  const sortedHistory = $derived(signalHistory);
   const rsrpSeries = $derived(buildSeries(sortedHistory.map((sample) => sample.rsrp)));
   const snrSeries = $derived(buildSeries(sortedHistory.map((sample) => sample.snr)));
   const recentSamples = $derived(sortedHistory.slice(-6).reverse());
-
-  const refresh = refresher.refresh;
 </script>
 
 <svelte:head>
@@ -120,17 +179,10 @@
     {/if}
     <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={snapshot?.fetchedAt} /></span>
   {/snippet}
-
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
 {#if dataError && !snapshot}
-  <ErrorState error={dataError} onRetry={refresh} />
+  <ErrorState error={dataError} onRetry={() => { void refreshAll(); }} />
 {:else if lte}
   {#if snapshot && snapshot.warnings.length > 0}
     <Banner tone="warn">{snapshot.warnings.join(' ')}</Banner>
@@ -220,6 +272,8 @@
 
       {#if signalLoading}
         <LoadingBlock class="min-h-32" />
+      {:else if historyError && signalHistory.length === 0}
+        <LoadError message="Could not load signal history." error={historyError} />
       {:else if signalHistory.length === 0}
         <EmptyState
           description="No signal history yet. Samples are recorded at each poll interval to build the 24-hour RSRP and SINR series."
@@ -316,16 +370,16 @@
 
     <div class="grid grid-cols-2 gap-4 max-[820px]:grid-cols-1 [&>*]:min-w-0">
       <div class="col-span-full min-w-0">
-        <ApnProfilesPanel apn={data.apn} />
+        <ApnProfilesPanel apn={apn} />
       </div>
       <div class="col-span-full min-w-0">
-        <NetworkPanel network={data.network} />
+        <NetworkPanel network={network} />
       </div>
       <div class="col-span-full min-w-0">
-        <SimPinPanel sim={data.simPin} />
+        <SimPinPanel sim={simPin} />
       </div>
-      <CellLockPanel cellLock={data.cellLock} servingCell={cell} />
-      <DataSettingsPanel data={data.dataSettings} />
+      <CellLockPanel cellLock={cellLock} servingCell={cell} />
+      <DataSettingsPanel data={dataSettings} />
     </div>
   </div>
 

@@ -15,13 +15,15 @@
   import PanelHeader from '../ui/PanelHeader.svelte';
   import RadioField from '../ui/RadioField.svelte';
   import Select from '../ui/Select.svelte';
+  import type { PromiseResource } from '../../promise-resource.svelte';
   import {
     PREFERRED_MODE_LABELS,
     type LteNetworkConfiguration,
     type PreferredNetworkMode,
   } from './types';
 
-  let { network }: { network: Promise<LteNetworkConfiguration> } = $props();
+  let { network }: { network: PromiseResource<LteNetworkConfiguration> } = $props();
+  const config = $derived(network.value);
 
   const PREFERRED_MODES: PreferredNetworkMode[] = [3, 2, 1];
 
@@ -35,9 +37,11 @@
     {#snippet icon()}<RadioTower size={18} />{/snippet}
   </PanelHeader>
 
-  {#await network}
+  {#if network.loading && !config}
     <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
-  {:then config}
+  {:else if network.error && !config}
+    <LoadError message="Could not load network configuration." error={network.error} />
+  {:else if config}
     <DetailList>
       <DetailRow label="Preferred mode" value={PREFERRED_MODE_LABELS[config.preferredMode]} />
       <DetailRow
@@ -194,7 +198,5 @@
         <Button variant="soft" type="submit">Save operator</Button>
       </FormFooter>
     </form>
-  {:catch error}
-    <LoadError message="Could not load network configuration." {error} />
-  {/await}
+  {/if}
 </GlassPanel>

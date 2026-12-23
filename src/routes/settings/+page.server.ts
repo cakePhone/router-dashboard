@@ -3,6 +3,8 @@ import { checked, formString } from '../../lib/server/form';
 import { getRouterClient } from '../../lib/server/router/client';
 import { toApiError } from '../../lib/server/router/errors';
 import { getTelemetryStore } from '../../lib/server/telemetry/store';
+import { publishState } from '../../lib/server/realtime/hub';
+import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => {
@@ -29,7 +31,8 @@ export const actions: Actions = {
 		const channel = Number(channelRaw);
 
 		try {
-			await getRouterClient().setWifiConfiguration({
+			const client = getRouterClient();
+			await client.setWifiConfiguration({
 				kind,
 				enabled: checked(form, 'enabled'),
 				ssid,
@@ -44,6 +47,8 @@ export const actions: Actions = {
 				title: `${kind === 'guest' ? 'Guest' : 'Host'} Wi-Fi configuration updated`,
 				detail: `SSID ${ssid}`,
 			});
+			const wifiConfig = await client.getWifiConfiguration();
+			publishState(REALTIME_TOPICS.settingsWifi, wifiConfig);
 			return {
 				success: `${kind === 'guest' ? 'Guest' : 'Host'} Wi-Fi updated.`,
 				action: `wifi-${kind}`,
@@ -60,7 +65,8 @@ export const actions: Actions = {
 		const leaseRaw = Number(formString(form, 'leaseMinutes').trim());
 
 		try {
-			await getRouterClient().setDhcpConfiguration({
+			const client = getRouterClient();
+			await client.setDhcpConfiguration({
 				enabled: checked(form, 'enabled'),
 				minAddress: formString(form, 'minAddress').trim(),
 				maxAddress: formString(form, 'maxAddress').trim(),
@@ -75,6 +81,8 @@ export const actions: Actions = {
 				title: 'DHCP settings updated',
 				detail: 'LAN DHCP server settings changed from Settings.',
 			});
+			const dhcpConfig = await client.getDhcpConfiguration();
+			publishState(REALTIME_TOPICS.settingsDhcp, dhcpConfig);
 			return { success: 'DHCP settings saved.', action: 'dhcpConfig' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'dhcpConfig' });
@@ -84,10 +92,13 @@ export const actions: Actions = {
 	lteSettings: async ({ request }) => {
 		const form = await request.formData();
 		try {
-			await getRouterClient().setLteSettings({
+			const client = getRouterClient();
+			await client.setLteSettings({
 				mobileData: checked(form, 'mobileData'),
 				roaming: checked(form, 'roaming'),
 			});
+			const lteSettings = await client.getLteSettings();
+			publishState(REALTIME_TOPICS.settingsLte, lteSettings);
 			return { success: 'Mobile network settings saved.', action: 'lteSettings' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'lteSettings' });
@@ -98,7 +109,8 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const dmzIp = formString(form, 'dmzIp').trim();
 		try {
-			await getRouterClient().setFirewallSettings({
+			const client = getRouterClient();
+			await client.setFirewallSettings({
 				dmzEnabled: checked(form, 'dmzEnabled'),
 				dmzIp,
 				upnpEnabled: checked(form, 'upnpEnabled'),
@@ -111,6 +123,8 @@ export const actions: Actions = {
 					checked(form, 'dmzEnabled') ? `enabled for ${dmzIp}` : 'disabled'
 				}.`,
 			});
+			const firewallSettings = await client.getFirewallSettings();
+			publishState(REALTIME_TOPICS.settingsFirewall, firewallSettings);
 			return { success: 'Firewall/NAT settings saved.', action: 'firewallSettings' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'firewallSettings' });
@@ -129,6 +143,19 @@ export const actions: Actions = {
 				? 'Demo data reset to defaults.'
 				: 'The next request starts a fresh router session.',
 		});
+
+		if (mock) {
+			const [wifiConfig, dhcpConfig, lteSettings, firewallSettings] = await Promise.all([
+				client.getWifiConfiguration(),
+				client.getDhcpConfiguration(),
+				client.getLteSettings(),
+				client.getFirewallSettings(),
+			]);
+			publishState(REALTIME_TOPICS.settingsWifi, wifiConfig);
+			publishState(REALTIME_TOPICS.settingsDhcp, dhcpConfig);
+			publishState(REALTIME_TOPICS.settingsLte, lteSettings);
+			publishState(REALTIME_TOPICS.settingsFirewall, firewallSettings);
+		}
 
 		return {
 			success: mock

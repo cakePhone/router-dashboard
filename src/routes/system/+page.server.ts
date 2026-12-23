@@ -10,9 +10,11 @@ import {
 	setTelnetEnabled,
 } from '../../lib/server/features/system-extra';
 import { checked, formString } from '../../lib/server/form';
+import { publishState } from '../../lib/server/realtime/hub';
 import { getRouterClient } from '../../lib/server/router/client';
 import { RouterError, toApiError } from '../../lib/server/router/errors';
 import { getTelemetryStore } from '../../lib/server/telemetry/store';
+import { SYSTEM_TOPICS } from './topics';
 import type { Actions, PageServerLoad } from './$types';
 
 function parseInteger(form: FormData, key: string, label: string): number {
@@ -46,7 +48,7 @@ export const load: PageServerLoad = () => {
 	return {
 		snapshot: client.getSnapshotSafe(),
 		events: defer(() => getTelemetryStore().getEvents(80)),
-		systemExtra: defer(() => getSystemExtra(client)),
+		systemExtra: getSystemExtra(client),
 	};
 };
 
@@ -73,13 +75,16 @@ export const actions: Actions = {
 		try {
 			const form = await request.formData();
 			const enabled = checked(form, 'enabled');
-			await setLedEnabled(getRouterClient(), enabled);
+			const client = getRouterClient();
+			await setLedEnabled(client, enabled);
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'info',
 				title: `LED ${enabled ? 'turned on' : 'turned off'}`,
 				detail: 'LED control changed from the System page.',
 			});
+			const next = await getSystemExtra(client);
+			publishState(SYSTEM_TOPICS.led, next.led);
 			return {
 				success: enabled ? 'Router LED turned on.' : 'Router LED turned off.',
 				action: 'ledPower',
@@ -95,7 +100,8 @@ export const actions: Actions = {
 			const nightMode = checked(form, 'nightMode');
 			const startTime = parseClock(form, 'startTime', 'LED off time');
 			const endTime = parseClock(form, 'endTime', 'LED on time');
-			await saveLedSchedule(getRouterClient(), { nightMode, startTime, endTime });
+			const client = getRouterClient();
+			await saveLedSchedule(client, { nightMode, startTime, endTime });
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'info',
@@ -104,6 +110,8 @@ export const actions: Actions = {
 					? `Night mode enabled from ${clockLabel(startTime)} to ${clockLabel(endTime)}.`
 					: 'Night mode disabled.',
 			});
+			const next = await getSystemExtra(client);
+			publishState(SYSTEM_TOPICS.led, next.led);
 			return {
 				success: nightMode
 					? `LED night mode saved (${clockLabel(startTime)}–${clockLabel(endTime)}).`
@@ -122,7 +130,8 @@ export const actions: Actions = {
 			const localHttpsPort = parseInteger(form, 'localHttpsPort', 'Local HTTPS port');
 			const localHttpsEnabled = checked(form, 'localHttpsEnabled');
 			const localHost = formString(form, 'localHost');
-			await saveLocalManagement(getRouterClient(), {
+			const client = getRouterClient();
+			await saveLocalManagement(client, {
 				localHttpPort,
 				localHttpsPort,
 				localHttpsEnabled,
@@ -134,6 +143,8 @@ export const actions: Actions = {
 				title: 'Local management settings updated',
 				detail: `HTTP port ${localHttpPort}, HTTPS ${localHttpsEnabled ? `enabled on ${localHttpsPort}` : 'disabled'}, allow-list ${localHost.trim() || 'any'}.`,
 			});
+			const next = await getSystemExtra(client);
+			publishState(SYSTEM_TOPICS.management, next.management);
 			return {
 				success:
 					'Local management settings saved. Reconnect using the new port or protocol if they changed.',
@@ -151,7 +162,8 @@ export const actions: Actions = {
 			const remoteHttpsEnabled = checked(form, 'remoteHttpsEnabled');
 			const remotePort = parseInteger(form, 'remotePort', 'Remote management port');
 			const remoteHost = formString(form, 'remoteHost');
-			await saveRemoteManagement(getRouterClient(), {
+			const client = getRouterClient();
+			await saveRemoteManagement(client, {
 				remoteEnabled,
 				remoteHttpsEnabled,
 				remotePort,
@@ -165,6 +177,8 @@ export const actions: Actions = {
 					? `Remote management on port ${remotePort} (${remoteHttpsEnabled ? 'HTTPS' : 'HTTP'}), allow-list ${remoteHost.trim() || 'everyone'}.`
 					: 'Remote management turned off.',
 			});
+			const next = await getSystemExtra(client);
+			publishState(SYSTEM_TOPICS.management, next.management);
 			return {
 				success: remoteEnabled
 					? `Remote management saved on port ${remotePort}.`
@@ -180,13 +194,16 @@ export const actions: Actions = {
 		try {
 			const form = await request.formData();
 			const enabled = checked(form, 'enabled');
-			await setTelnetEnabled(getRouterClient(), enabled);
+			const client = getRouterClient();
+			await setTelnetEnabled(client, enabled);
 			getTelemetryStore().addEvent({
 				type: 'config',
 				severity: 'warn',
 				title: `Telnet ${enabled ? 'enabled' : 'disabled'}`,
 				detail: 'Telnet access changed from the System page.',
 			});
+			const next = await getSystemExtra(client);
+			publishState(SYSTEM_TOPICS.management, next.management);
 			return {
 				success: enabled ? 'Telnet enabled.' : 'Telnet disabled.',
 				action: 'telnet',
@@ -206,7 +223,8 @@ export const actions: Actions = {
 			const serverIP = formString(form, 'serverIP');
 			const serverPort = parseInteger(form, 'serverPort', 'Syslog server port');
 			const facility = parseInteger(form, 'facility', 'Local facility');
-			await saveLogSettings(getRouterClient(), {
+			const client = getRouterClient();
+			await saveLogSettings(client, {
 				logToLocal,
 				localSeverity,
 				logToRemote,
@@ -221,6 +239,8 @@ export const actions: Actions = {
 				title: 'System log settings updated',
 				detail: `Local logging ${logToLocal ? 'on' : 'off'}, remote syslog ${logToRemote ? `on (${serverIP.trim()}:${serverPort})` : 'off'}.`,
 			});
+			const next = await getSystemExtra(client);
+			publishState(SYSTEM_TOPICS.logs, next.logs);
 			return {
 				success: 'System log settings saved.',
 				action: 'logSettings',

@@ -10,6 +10,7 @@
   import FormFooter from '../ui/FormFooter.svelte';
   import FormGrid from '../ui/FormGrid.svelte';
   import Input from '../ui/Input.svelte';
+  import LoadingBlock from '../ui/LoadingBlock.svelte';
   import Note from '../ui/Note.svelte';
   import PanelHeader from '../ui/PanelHeader.svelte';
   import RadioField from '../ui/RadioField.svelte';
@@ -33,9 +34,17 @@
     noip: ProviderConfig;
   }
 
-  let { ddns }: { ddns: DdnsConfig | null } = $props();
+  let { ddns, loading = false }: { ddns: DdnsConfig | null; loading?: boolean } = $props();
 
   let selectedProvider = $state<Provider>(untrack(() => ddns?.provider ?? 'dyndns'));
+  let providerInitialized = untrack(() => ddns !== null);
+
+  $effect(() => {
+    if (providerInitialized || !ddns) return;
+    providerInitialized = true;
+    selectedProvider = ddns.provider;
+  });
+
   const current = $derived(ddns ? ddns[selectedProvider] : null);
 
   function statusTone(config: ProviderConfig | null): 'success' | 'warn' | 'danger' | 'neutral' {
@@ -60,7 +69,9 @@
     {/snippet}
   </PanelHeader>
 
-  {#if ddns && current}
+  {#if loading && !ddns}
+    <LoadingBlock class="min-h-64" />
+  {:else if ddns && current}
     <Note class="mb-3.5">
       Keep a hostname pointed at the router's WAN address with DynDNS or No-IP. Only one provider
       is enabled at a time; saving an enabled provider disables the other. Saved passwords are

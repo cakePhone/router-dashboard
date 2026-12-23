@@ -6,6 +6,8 @@ import {
 	saveLanConfiguration,
 } from '../../lib/server/features/network-extra';
 import { checked, formString } from '../../lib/server/form';
+import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
+import { publishState } from '../../lib/server/realtime/hub';
 import { getRouterClient } from '../../lib/server/router/client';
 import { toApiError } from '../../lib/server/router/errors';
 import { isValidIpv4, isValidMac, normalizeMac } from '../../lib/server/router/protocol';
@@ -61,7 +63,7 @@ export const load: PageServerLoad = () => {
 		};
 	})();
 
-	return { content };
+	return { snapshot: snapshotPromise, content };
 };
 
 export const actions: Actions = {
@@ -69,14 +71,20 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const provider = formString(form, 'provider') === 'noip' ? 'noip' : 'dyndns';
 		try {
-			await saveDdnsConfig({
-				provider,
-				enabled: checked(form, 'enabled'),
-				userName: formString(form, 'userName'),
-				userDomain: formString(form, 'userDomain'),
-				password: formString(form, 'password'),
-				login: checked(form, 'connect'),
-			});
+			const client = getRouterClient();
+			await saveDdnsConfig(
+				{
+					provider,
+					enabled: checked(form, 'enabled'),
+					userName: formString(form, 'userName'),
+					userDomain: formString(form, 'userDomain'),
+					password: formString(form, 'password'),
+					login: checked(form, 'connect'),
+				},
+				client,
+			);
+			const extra = await getNetworkExtra(client);
+			publishState(REALTIME_TOPICS.networkDdns, extra.ddns);
 			return {
 				success: `${provider === 'dyndns' ? 'DynDNS' : 'No-IP'} settings saved.`,
 				action: 'ddnsSave',
@@ -90,7 +98,10 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const provider = formString(form, 'provider') === 'noip' ? 'noip' : 'dyndns';
 		try {
-			await logoutDdns(provider);
+			const client = getRouterClient();
+			await logoutDdns(provider, client);
+			const extra = await getNetworkExtra(client);
+			publishState(REALTIME_TOPICS.networkDdns, extra.ddns);
 			return {
 				success: `${provider === 'dyndns' ? 'DynDNS' : 'No-IP'} disconnected.`,
 				action: 'ddnsLogout',
@@ -114,7 +125,14 @@ export const actions: Actions = {
 			});
 		}
 		try {
-			await saveLanConfiguration({ ipv4, netmask });
+			const client = getRouterClient();
+			await saveLanConfiguration({ ipv4, netmask }, client);
+			try {
+				const extra = await getNetworkExtra(client);
+				publishState(REALTIME_TOPICS.networkLan, extra.lan);
+			} catch {
+				// The router may already be rebooting; reconnect resync refreshes the route.
+			}
 			return {
 				success:
 					'LAN IPv4 settings saved. The router is rebooting; reconnect using the new address.',
@@ -169,12 +187,16 @@ export const actions: Actions = {
 					action: 'reservationSave',
 				});
 			}
+			let success = 'DHCP reservation added.';
 			if (original) {
 				await client.updateDhcpReservation(original, { mac, ip, enabled });
-				return { success: 'DHCP reservation updated.', action: 'reservationSave' };
+				success = 'DHCP reservation updated.';
+			} else {
+				await client.addDhcpReservation({ mac, ip, enabled });
 			}
-			await client.addDhcpReservation({ mac, ip, enabled });
-			return { success: 'DHCP reservation added.', action: 'reservationSave' };
+			const reservations = await client.getDhcpReservations();
+			publishState(REALTIME_TOPICS.networkReservations, reservations);
+			return { success, action: 'reservationSave' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'reservationSave' });
 		}
@@ -190,7 +212,10 @@ export const actions: Actions = {
 			});
 		}
 		try {
-			await getRouterClient().deleteDhcpReservation(mac);
+			const client = getRouterClient();
+			await client.deleteDhcpReservation(mac);
+			const reservations = await client.getDhcpReservations();
+			publishState(REALTIME_TOPICS.networkReservations, reservations);
 			return { success: 'DHCP reservation deleted.', action: 'reservationDelete' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'reservationDelete' });
@@ -207,7 +232,10 @@ export const actions: Actions = {
 			});
 		}
 		try {
-			await getRouterClient().setDhcpReservationEnabled(mac, checked(form, 'enabled'));
+			const client = getRouterClient();
+			await client.setDhcpReservationEnabled(mac, checked(form, 'enabled'));
+			const reservations = await client.getDhcpReservations();
+			publishState(REALTIME_TOPICS.networkReservations, reservations);
 			return { success: 'DHCP reservation updated.', action: 'reservationToggle' };
 		} catch (error) {
 			return fail(400, { error: toApiError(error), action: 'reservationToggle' });

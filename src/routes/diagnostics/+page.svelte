@@ -4,7 +4,6 @@
   import CircleAlert from 'lucide-svelte/icons/circle-alert';
   import Info from 'lucide-svelte/icons/info';
   import Network from 'lucide-svelte/icons/network';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import Route from 'lucide-svelte/icons/route';
   import Server from 'lucide-svelte/icons/server';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
@@ -39,7 +38,6 @@
     TracerouteResult,
   } from '../../lib/types';
   import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
 
   let { data, form }: PageProps = $props();
 
@@ -60,8 +58,6 @@
 
   const recordTypes = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT', 'SRV'];
 
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
   let connectivityLoading = $state(false);
   let pingLoading = $state(false);
   let traceLoading = $state(false);
@@ -247,8 +243,6 @@
       dnsResult = action.result as DnsLookupResult;
     }
   });
-
-  const refresh = refresher.refresh;
 </script>
 
 <svelte:head>
@@ -266,13 +260,6 @@
     {:else if mode !== 'live'}
       <Badge tone="warn" dot>Not configured</Badge>
     {/if}
-  {/snippet}
-
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
   {/snippet}
 </PageHeader>
 

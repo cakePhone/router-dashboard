@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { refreshAll } from '$app/navigation';
   import { enhanceAction } from '../../lib/attachments';
   import Activity from 'lucide-svelte/icons/activity';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import Terminal from 'lucide-svelte/icons/terminal';
@@ -22,12 +22,20 @@
   import FirewallSettingsPanel from '../../lib/components/settings/FirewallSettingsPanel.svelte';
   import LteSettingsPanel from '../../lib/components/settings/LteSettingsPanel.svelte';
   import WifiSettingsPanel from '../../lib/components/settings/WifiSettingsPanel.svelte';
-  import { PromiseResource } from '../../lib/promise-resource.svelte';
-  import type { ApiError, Result, RouterSnapshot } from '../../lib/types';
+  import type {
+    ApiError,
+    CloudAccountStatus,
+    DhcpConfiguration,
+    FirewallSettings,
+    GuestWifiConfiguration,
+    LteSettings,
+    WifiConfiguration,
+  } from '../../lib/types';
   import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
   import { useActionToast } from '../../lib/action-feedback.svelte';
   import { createSnapshotResource } from '../../lib/snapshot-resource.svelte';
+  import { createTopicResource } from '../../lib/realtime.svelte';
+  import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
 
   let { data, form }: PageProps = $props();
 
@@ -41,8 +49,6 @@
     fetchedAt?: string | null;
   };
 
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
   let health = $state<Health | null>(null);
   let healthLoading = $state(false);
   let healthError = $state<string | null>(null);
@@ -52,9 +58,28 @@
 
   const snapshot = $derived(snapshotSource.snapshot);
 
-  useActionToast(() => form as ActionData | null);
+  const wifiSource = createTopicResource<{
+    host: WifiConfiguration;
+    guest: GuestWifiConfiguration | null;
+  }>(REALTIME_TOPICS.settingsWifi, () => data.wifiConfig);
+  const dhcpSource = createTopicResource<DhcpConfiguration>(
+    REALTIME_TOPICS.settingsDhcp,
+    () => data.dhcpConfig,
+  );
+  const lteSource = createTopicResource<LteSettings>(
+    REALTIME_TOPICS.settingsLte,
+    () => data.lteSettings,
+  );
+  const firewallSource = createTopicResource<FirewallSettings>(
+    REALTIME_TOPICS.settingsFirewall,
+    () => data.firewallSettings,
+  );
+  const cloudSource = createTopicResource<CloudAccountStatus>(
+    REALTIME_TOPICS.settingsCloud,
+    () => data.cloudStatus,
+  );
 
-  const refresh = refresher.refresh;
+  useActionToast(() => form as ActionData | null);
 
   async function runHealthCheck() {
     healthLoading = true;
@@ -88,16 +113,10 @@
     {/if}
     <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={snapshot?.fetchedAt} /></span>
   {/snippet}
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
 {#if dataError && !snapshot}
-  <ErrorState error={dataError} onRetry={refresh} />
+  <ErrorState error={dataError} onRetry={() => { void refreshAll(); }} />
 {:else if snapshot}
   {#if snapshot.warnings.length}
     <Banner tone="warn">{snapshot.warnings.join(' ')}</Banner>
@@ -105,17 +124,38 @@
 
   <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
     <div class="min-w-0 lg:col-span-2">
-      <WifiSettingsPanel wifiConfig={data.wifiConfig} mode={snapshot.mode} />
+      <WifiSettingsPanel
+        wifiConfig={wifiSource.value}
+        loading={wifiSource.loading}
+        error={wifiSource.error}
+        mode={snapshot.mode}
+      />
     </div>
     <div class="min-w-0 lg:col-span-2">
-      <DhcpSettingsPanel dhcpConfig={data.dhcpConfig} />
+      <DhcpSettingsPanel
+        dhcpConfig={dhcpSource.value}
+        loading={dhcpSource.loading}
+        error={dhcpSource.error}
+      />
     </div>
 
-    <LteSettingsPanel lteSettings={data.lteSettings} />
-    <FirewallSettingsPanel firewallSettings={data.firewallSettings} />
+    <LteSettingsPanel
+      lteSettings={lteSource.value}
+      loading={lteSource.loading}
+      error={lteSource.error}
+    />
+    <FirewallSettingsPanel
+      firewallSettings={firewallSource.value}
+      loading={firewallSource.loading}
+      error={firewallSource.error}
+    />
 
     <div class="min-w-0 lg:col-span-2">
-      <CloudSettingsPanel cloudStatus={data.cloudStatus} />
+      <CloudSettingsPanel
+        cloudStatus={cloudSource.value}
+        loading={cloudSource.loading}
+        error={cloudSource.error}
+      />
     </div>
 
     <div class="min-w-0 lg:col-span-2">

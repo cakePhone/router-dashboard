@@ -13,20 +13,27 @@
   import PanelHeader from '../ui/PanelHeader.svelte';
   import { formatBytes } from '../../format';
   import { liveStore } from '../../live.svelte';
+  import type { PromiseResource } from '../../promise-resource.svelte';
   import type { TelemetryThresholds, TrafficSample } from '../../types';
 
   let {
     thresholds,
     latestSample,
   }: {
-    thresholds: Promise<TelemetryThresholds>;
-    latestSample: Promise<TrafficSample | null>;
+    thresholds: PromiseResource<TelemetryThresholds>;
+    latestSample: PromiseResource<TrafficSample | null>;
   } = $props();
 
-  const initial = $derived(Promise.all([thresholds, latestSample]));
+  const limits = $derived(thresholds.value);
+  const lastSample = $derived(latestSample.value);
+  const error = $derived(thresholds.error ?? latestSample.error);
+  const loading = $derived(
+    (thresholds.loading && thresholds.value === null) ||
+      (latestSample.loading && latestSample.value === null),
+  );
 
-  function formatRouterLimit(lastSample: TrafficSample | null): string {
-    const value = liveStore.snapshot?.lte.dataLimitBytes ?? lastSample?.dataLimitBytes ?? null;
+  function formatRouterLimit(sample: TrafficSample | null): string {
+    const value = liveStore.snapshot?.lte.dataLimitBytes ?? sample?.dataLimitBytes ?? null;
     return value ? formatBytes(value) : 'Not reported';
   }
 </script>
@@ -36,13 +43,15 @@
     {#snippet icon()}<SlidersHorizontal size={18} />{/snippet}
   </PanelHeader>
 
-  {#await initial}
+  {#if loading}
     <div class="grid gap-3.5 py-1.5" aria-busy="true">
       <span class="h-3.5 w-full animate-pulse rounded bg-white/10"></span>
       <span class="h-3.5 w-full animate-pulse rounded bg-white/10"></span>
       <span class="h-10 w-full animate-pulse rounded bg-white/10"></span>
     </div>
-  {:then [limits, lastSample]}
+  {:else if error || !limits}
+    <LoadError message="Could not load thresholds." {error} />
+  {:else}
     <DetailList>
       <DetailRow label="Router data limit" value={formatRouterLimit(lastSample)} />
       <DetailRow label="Warning percent" value={`${limits.dataLimitWarningPercent}% of router limit`} />
@@ -76,7 +85,5 @@
       Alerts fire when the router reports data usage at or above this percent of its data limit. The
       router data limit itself can only be changed on the router.
     </Note>
-  {:catch error}
-    <LoadError message="Could not load thresholds." {error} />
-  {/await}
+  {/if}
 </GlassPanel>

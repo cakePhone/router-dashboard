@@ -13,7 +13,15 @@
   import PanelHeader from '../ui/PanelHeader.svelte';
   import type { DhcpConfiguration } from '../../types';
 
-  let { dhcpConfig }: { dhcpConfig: Promise<DhcpConfiguration> } = $props();
+  let {
+    dhcpConfig,
+    loading,
+    error,
+  }: {
+    dhcpConfig: DhcpConfiguration | null;
+    loading: boolean;
+    error: unknown;
+  } = $props();
 </script>
 
 <GlassPanel padding="lg">
@@ -23,18 +31,13 @@
     {/snippet}
   </PanelHeader>
 
-  {#await dhcpConfig}
-    <div class="grid grid-cols-2 gap-3 max-[760px]:grid-cols-1" aria-busy="true">
-      <LoadingBlock class="min-h-32 rounded-[0.8rem]" />
-      <LoadingBlock class="min-h-32 rounded-[0.8rem]" />
-    </div>
-  {:then config}
+  {#if dhcpConfig}
     <form class="grid gap-3" method="POST" action="?/dhcpConfig" {@attach enhanceAction}>
       <div class="flex flex-wrap gap-x-4 gap-y-2">
         <CheckboxField
           name="enabled"
           value="1"
-          checked={config.enabled}
+          checked={dhcpConfig.enabled}
           label="Enable DHCP server"
           class="min-h-0"
         />
@@ -42,10 +45,10 @@
 
       <FormGrid columns={4}>
         <Field label="Pool start">
-          <Input type="text" name="minAddress" required value={config.minAddress} />
+          <Input type="text" name="minAddress" required value={dhcpConfig.minAddress} />
         </Field>
         <Field label="Pool end">
-          <Input type="text" name="maxAddress" required value={config.maxAddress} />
+          <Input type="text" name="maxAddress" required value={dhcpConfig.maxAddress} />
         </Field>
         <Field label="Lease (minutes)">
           <Input
@@ -54,11 +57,11 @@
             min="1"
             max="2880"
             required
-            value={config.leaseMinutes}
+            value={dhcpConfig.leaseMinutes}
           />
         </Field>
         <Field label="Gateway">
-          <Input type="text" name="gateway" required value={config.gateway} />
+          <Input type="text" name="gateway" required value={dhcpConfig.gateway} />
         </Field>
       </FormGrid>
 
@@ -67,7 +70,7 @@
           <Input
             type="text"
             name="dns1"
-            value={config.dnsServers[0] ?? ''}
+            value={dhcpConfig.dnsServers[0] ?? ''}
             placeholder="Optional"
           />
         </Field>
@@ -75,7 +78,7 @@
           <Input
             type="text"
             name="dns2"
-            value={config.dnsServers[1] ?? ''}
+            value={dhcpConfig.dnsServers[1] ?? ''}
             placeholder="Optional"
           />
         </Field>
@@ -83,7 +86,7 @@
           <Input
             type="text"
             name="domainName"
-            value={config.domainName}
+            value={dhcpConfig.domainName}
             placeholder="Optional"
           />
         </Field>
@@ -97,9 +100,14 @@
         <Button variant="primary" type="submit">Save DHCP settings</Button>
       </FormFooter>
     </form>
-  {:catch error}
+  {:else if loading}
+    <div class="grid grid-cols-2 gap-3 max-[760px]:grid-cols-1" aria-busy="true">
+      <LoadingBlock class="min-h-32 rounded-[0.8rem]" />
+      <LoadingBlock class="min-h-32 rounded-[0.8rem]" />
+    </div>
+  {:else}
     <LoadError message="Could not load DHCP settings." {error} />
-  {/await}
+  {/if}
 
   <div class="my-4 h-px bg-border"></div>
 

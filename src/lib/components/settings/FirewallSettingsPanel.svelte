@@ -13,7 +13,15 @@
   import PanelHeader from '../ui/PanelHeader.svelte';
   import type { FirewallSettings } from '../../types';
 
-  let { firewallSettings }: { firewallSettings: Promise<FirewallSettings> } = $props();
+  let {
+    firewallSettings,
+    loading,
+    error,
+  }: {
+    firewallSettings: FirewallSettings | null;
+    loading: boolean;
+    error: unknown;
+  } = $props();
 </script>
 
 <GlassPanel padding="lg">
@@ -26,22 +34,20 @@
     <span>UPnP and DMZ can expose LAN services to the WAN. Enable only when required.</span>
   </Banner>
 
-  {#await firewallSettings}
-    <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
-  {:then settings}
+  {#if firewallSettings}
     <form class="grid gap-3" method="POST" action="?/firewallSettings" {@attach enhanceAction}>
       <div class="flex flex-wrap gap-x-4 gap-y-2">
         <CheckboxField
           name="upnpEnabled"
           value="1"
-          checked={settings.upnpEnabled}
+          checked={firewallSettings.upnpEnabled}
           label="Enable UPnP"
           class="min-h-0"
         />
         <CheckboxField
           name="dmzEnabled"
           value="1"
-          checked={settings.dmzEnabled}
+          checked={firewallSettings.dmzEnabled}
           label="Enable DMZ host"
           class="min-h-0"
         />
@@ -56,7 +62,7 @@
           class="font-mono"
           type="text"
           name="dmzIp"
-          value={settings.dmzIp}
+          value={firewallSettings.dmzIp}
           placeholder="192.168.1.50"
           inputmode="decimal"
         />
@@ -67,7 +73,9 @@
         <Button variant="primary" type="submit">Save firewall settings</Button>
       </FormFooter>
     </form>
-  {:catch error}
+  {:else if loading}
+    <LoadingBlock class="min-h-24 rounded-[0.8rem]" />
+  {:else}
     <LoadError message="Could not load firewall settings." {error} />
-  {/await}
+  {/if}
 </GlassPanel>

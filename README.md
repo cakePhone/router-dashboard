@@ -19,6 +19,7 @@ An OpenWrt LuCI-inspired management suite for the **Mercusys MB115-4G** router, 
 - **Typed router API wrapper** (`MercusysApi`) with protocol parsers, validation, injected transport and unit tests.
 - **Capabilities** page (`docs/recon.md` + `capabilities.ts`) documenting what the MB115 truly exposes, grouped by area with counts. Unverified OID schemas are read-only or omitted, never faked.
 - **Saved history** under `DASHBOARD_DATA_DIR` (volume-backed in Docker) surviving restarts, with router samples, activity history, aliases and alerts.
+- **Live updates** over one topic-based SSE stream: router snapshots, signal/traffic samples, events, alerts and per-panel settings update open pages automatically, and saving one panel does not reload unrelated panels.
 - **Demo mode** (`ROUTER_MOCK=1`) with realistic mutable mock state and clearly marked simulated diagnostics/history.
 - **Nothing OS 5 inspired frosted shell** with Geist and Geist Mono, 45px blur, 60% dark tint, brand tokens and daily Unsplash background.
 
@@ -258,12 +259,14 @@ graph LR
 - `src/lib/server/router/mock.ts` demo router state.
 - `src/lib/server/telemetry/store.ts` saved time-series history: router samples, hourly averages, per-device samples/presence, events, alerts and thresholds.
 - `src/lib/server/telemetry/collector.ts` background sampler started lazily from `hooks.server.ts`.
+- `src/lib/server/realtime/hub.ts` and `bridge.ts` fan out router snapshots and telemetry/route topic updates over one shared SSE stream per browser tab (`/api/stream`).
+- `src/lib/live.svelte.ts` and `realtime.svelte.ts` keep the client connection, snapshot and per-topic resources in sync without manual refresh buttons.
+- `src/lib/attachments.ts`, `action-feedback.svelte.ts`, `snapshot-resource.svelte.ts` keep repeated route controller logic out of pages; enhanced forms apply action results without re-running route loads.
 - `src/lib/server/diagnostics.ts` server-side connectivity/ping/traceroute/DNS toolkit.
 - `src/lib/server/unsplash.ts` daily background fetch/cache.
 - `src/lib/components/` frosted shell, feature panels and widgets.
 - `src/lib/components/ui/` presentation primitives (TailwindCSS v4 + BitsUI: buttons, badges, panels, fields, inputs, tabs, segmented controls, confirm dialog/button, empty/loading/error states).
 - `src/lib/utils/cn.ts` merges Tailwind classes (`clsx` + `tailwind-merge`).
-- `src/lib/refresh.svelte.ts`, `action-feedback.svelte.ts`, `snapshot-resource.svelte.ts` keep repeated route controller logic out of pages.
 - `src/lib/server/features/` route-scoped extra feature modules (Wi-Fi, cellular, SMS, firewall, network, system, VPN, diagnostics) using `RouterClient.actBatch` and per-module mock state.
 - `src/routes/` Overview, Network, Cellular, Wi-Fi, Devices, Traffic, Diagnostics, Messages, System, Firewall, VPN, Capabilities and Settings pages.
 

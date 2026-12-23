@@ -1,12 +1,11 @@
 <script lang="ts">
+  import { refreshAll } from '$app/navigation';
   import { enhanceAction } from '../../lib/attachments';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import Users from 'lucide-svelte/icons/users';
   import Wifi from 'lucide-svelte/icons/wifi';
   import WifiOff from 'lucide-svelte/icons/wifi-off';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
-  import Button from '../../lib/components/Button.svelte';
   import DeviceList from '../../lib/components/DeviceList.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
   import GlassPanel from '../../lib/components/GlassPanel.svelte';
@@ -21,28 +20,60 @@
   import Toggle from '../../lib/components/Toggle.svelte';
   import WifiExtraPanels from '../../lib/components/wifi/WifiExtraPanels.svelte';
   import WirelessSchedulePanel from '../../lib/components/wifi/WirelessSchedulePanel.svelte';
-  import { PromiseResource } from '../../lib/promise-resource.svelte';
-  import { pushToast } from '../../lib/toasts.svelte';
-  import type { WifiExtraData } from '../../lib/server/features/wifi-extra';
-  import type { ApiError, Device, Result, RouterSnapshot } from '../../lib/types';
-  import type { PageProps } from './$types';
-  import { createRefresher } from '../../lib/refresh.svelte';
+  import { createTopicResource } from '../../lib/realtime.svelte';
   import { createSnapshotResource } from '../../lib/snapshot-resource.svelte';
+  import { pushToast } from '../../lib/toasts.svelte';
+  import type {
+    AdvancedRadioSettings,
+    GuestAccessSettings,
+    RadioSettings,
+    WirelessSchedule,
+    WpsInfo,
+  } from '../../lib/server/features/wifi-extra';
+  import type { ApiError, Device } from '../../lib/types';
+  import type { PageProps } from './$types';
+  import { WIFI_TOPICS } from './topics';
 
   let { data, form }: PageProps = $props();
 
   type ActionData = { success?: string; error?: ApiError; action?: string };
-  const refresher = createRefresher();
-  const refreshing = $derived(refresher.refreshing);
   let handledForm: ActionData | null = null;
 
   const snapshotSource = createSnapshotResource(() => data.snapshot);
   const dataError = $derived(snapshotSource.dataError);
 
   const snapshot = $derived(snapshotSource.snapshot);
-  const extraResource = new PromiseResource<WifiExtraData>();
-  $effect(() => extraResource.track(data.extra));
-  const extra = $derived(extraResource.value);
+
+  const wpsResource = createTopicResource<WpsInfo>(WIFI_TOPICS.wps, () =>
+    data.extra.then((extra) => extra.wps),
+  );
+  const guestResource = createTopicResource<GuestAccessSettings>(WIFI_TOPICS.guestAccess, () =>
+    data.extra.then((extra) => extra.guestAccess),
+  );
+  const radioResource = createTopicResource<RadioSettings>(WIFI_TOPICS.radio, () =>
+    data.extra.then((extra) => extra.radio),
+  );
+  const advancedResource = createTopicResource<AdvancedRadioSettings>(
+    WIFI_TOPICS.advanced,
+    () => data.extra.then((extra) => extra.advanced),
+  );
+  const scheduleResource = createTopicResource<WirelessSchedule>(WIFI_TOPICS.schedule, () =>
+    data.extra.then((extra) => extra.schedule),
+  );
+
+  const wps = $derived(wpsResource.value);
+  const guestAccess = $derived(guestResource.value);
+  const radio = $derived(radioResource.value);
+  const advanced = $derived(advancedResource.value);
+  const schedule = $derived(scheduleResource.value);
+  const extraError = $derived(
+    wpsResource.error ??
+      guestResource.error ??
+      radioResource.error ??
+      advancedResource.error ??
+      scheduleResource.error,
+  );
+
   const bands = $derived(snapshot?.wifi ?? []);
   const bandClients = $derived.by(() => {
     const map = new Map<string, Device[]>();
@@ -63,8 +94,6 @@
     if (action.success) pushToast('success', action.success);
     if (action.error) pushToast('error', action.error.message, action.error.hint);
   });
-
-  const refresh = refresher.refresh;
 </script>
 
 <svelte:head>
@@ -82,16 +111,10 @@
     {/if}
     <span class="text-[0.74rem] text-dim">Updated <RelativeTime iso={snapshot?.fetchedAt} /></span>
   {/snippet}
-  {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
-      {#if !refreshing}<RefreshCw size={16} />{/if}
-      Refresh
-    </Button>
-  {/snippet}
 </PageHeader>
 
 {#if dataError && !snapshot}
-  <ErrorState error={dataError} onRetry={refresh} />
+  <ErrorState error={dataError} onRetry={() => { void refreshAll(); }} />
 {:else if snapshot}
   {#if snapshot.warnings.length}
     <Banner tone="warn">{snapshot.warnings.join(' ')}</Banner>
@@ -156,13 +179,13 @@
   {/if}
 
   <section class="mt-4 grid gap-4">
-    {#if extra}
-      <WifiExtraPanels {extra} />
-      <WirelessSchedulePanel schedule={extra.schedule} />
-    {:else if extraResource.error}
+    {#if wps && guestAccess && radio && advanced && schedule}
+      <WifiExtraPanels {wps} {guestAccess} {radio} {advanced} />
+      <WirelessSchedulePanel {schedule} />
+    {:else if extraError}
       <Banner tone="warn">
         Extended Wi-Fi settings could not be loaded.
-        {extraResource.error instanceof Error ? extraResource.error.message : ''}
+        {extraError instanceof Error ? extraError.message : ''}
       </Banner>
     {:else}
       <div class="grid gap-4 lg:grid-cols-2" aria-busy="true">

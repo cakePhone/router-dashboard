@@ -1,6 +1,8 @@
 import { fail } from '@sveltejs/kit';
+import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
 import { defer } from '../../lib/server/defer';
 import { lookupVendor } from '../../lib/server/oui';
+import { publishState } from '../../lib/server/realtime/hub';
 import { getRouterClient } from '../../lib/server/router/client';
 import { toApiError } from '../../lib/server/router/errors';
 import { isValidMac, normalizeMac } from '../../lib/server/router/protocol';
@@ -138,6 +140,18 @@ export const actions: Actions = {
 				title: `Device updated: ${label}`,
 				detail: `Alias/group updated for ${mac}`,
 			});
+
+			const metadata = store.getDeviceMetadata();
+			const presenceMap = store.getDevicePresenceMap(20);
+			const snapshotResult = await getRouterClient().getSnapshotSafe();
+			const snapshot = snapshotResult.ok ? snapshotResult.data : null;
+			const next = buildDevices(
+				snapshot,
+				metadata,
+				(deviceMac) => presenceMap.get(normalizeMac(deviceMac)) ?? [],
+			);
+			publishState(REALTIME_TOPICS.devicesList, next);
+
 			return { success: `Device updated: ${label}`, action: 'updateDevice' };
 		} catch (error) {
 			return fail(500, { error: toApiError(error), action: 'updateDevice' });

@@ -26,4 +26,12 @@ export class PromiseResource<T> {
 			},
 		);
 	}
+
+	/** Apply a live topic update, superseding any pending initial load. */
+	set(value: T): void {
+		this.requestId += 1;
+		this.value = value;
+		this.error = null;
+		this.loading = false;
+	}
 }

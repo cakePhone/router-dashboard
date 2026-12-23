@@ -16,8 +16,8 @@
 </script>
 
 <header class="glass glass-strong sticky top-3 z-20 mx-4 mt-3 rounded-lg max-[980px]:top-2 max-[980px]:mx-2 max-[980px]:mt-2">
-  <div class="flex items-center justify-between gap-4 py-2 pr-2.5 pl-4">
-    <div class="flex min-w-0 items-center gap-2.5">
+  <div class="flex items-center justify-between gap-3 py-2 pr-2.5 pl-4">
+    <div class="flex min-w-0 flex-1 items-center gap-2.5">
       <a
         class="hidden size-[30px] place-items-center rounded border border-border bg-fg text-black max-[980px]:grid"
         href="/"
@@ -25,14 +25,14 @@
       >
         <RouterIcon size={18} />
       </a>
-      <div class="flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.04em] text-dim">
-        <span>Router</span>
-        <span class="opacity-40" aria-hidden="true">/</span>
-        <strong class="font-normal text-fg">{section}</strong>
+      <div class="flex min-w-0 items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.04em] text-dim">
+        <span class="shrink-0">Router</span>
+        <span class="shrink-0 opacity-40" aria-hidden="true">/</span>
+        <strong class="truncate font-normal text-fg">{section}</strong>
       </div>
     </div>
 
-    <div class="flex items-center gap-1.5">
+    <div class="flex shrink-0 items-center gap-1.5">
       {#if mode !== 'live'}
         <Badge tone={modeTone} dot>{modeLabel}</Badge>
       {/if}

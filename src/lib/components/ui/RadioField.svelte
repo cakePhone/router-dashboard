@@ -27,7 +27,7 @@
 
 <label
   class={cn(
-    'inline-flex min-h-[38px] cursor-pointer items-center gap-2 text-[0.8rem] text-muted has-[:disabled]:opacity-55',
+    'inline-flex min-h-[40px] sm:min-h-[38px] cursor-pointer items-center gap-2 text-[0.8rem] text-muted has-[:disabled]:opacity-55',
     className,
   )}
 >

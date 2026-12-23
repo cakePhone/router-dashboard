@@ -126,7 +126,7 @@
   {/snippet}
 
   {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing}>
+    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
       {#if !refreshing}<RefreshCw size={16} />{/if}
       Refresh
     </Button>

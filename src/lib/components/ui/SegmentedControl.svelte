@@ -31,7 +31,7 @@
   {#each items as item (item.value)}
     <ToggleGroup.Item
       value={item.value}
-      class="rounded-md border border-transparent px-2.5 py-1 font-mono text-[0.68rem] uppercase tracking-[0.05em] text-dim transition hover:text-fg data-[state=on]:border-border data-[state=on]:bg-white/10 data-[state=on]:text-fg"
+      class="inline-flex min-h-[38px] items-center justify-center rounded-md border border-transparent px-2.5 py-1 font-mono text-[0.68rem] uppercase tracking-[0.05em] text-dim transition hover:text-fg data-[state=on]:border-border data-[state=on]:bg-white/10 data-[state=on]:text-fg sm:min-h-[34px]"
     >
       {item.label}
     </ToggleGroup.Item>

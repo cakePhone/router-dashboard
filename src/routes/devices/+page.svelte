@@ -258,7 +258,7 @@
   {/snippet}
 
   {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing}>
+    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
       {#if !refreshing}<RefreshCw size={16} />{/if}
       Refresh
     </Button>
@@ -342,6 +342,7 @@
           value={filter}
           onchange={(value) => (filter = value as Filter)}
           ariaLabel="Filter devices"
+          class="max-sm:grid max-sm:w-full max-sm:grid-cols-3"
           items={filters.map((item) => ({ value: item.id, label: item.label }))}
         />
 
@@ -430,9 +431,11 @@
                     </span>
                   </div>
 
-                  <div class="flex flex-wrap items-center gap-[0.35rem] break-anywhere font-mono text-[0.71rem] text-muted">
+                  <div
+                    class="flex break-anywhere font-mono text-[0.71rem] text-muted max-sm:flex-col max-sm:items-start max-sm:gap-0.5 sm:flex-wrap sm:items-center sm:gap-[0.35rem]"
+                  >
                     <span>{device.mac}</span>
-                    <span class="opacity-50" aria-hidden="true">·</span>
+                    <span class="opacity-50 max-sm:hidden" aria-hidden="true">·</span>
                     <span>{ip}</span>
                   </div>
 

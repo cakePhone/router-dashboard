@@ -65,7 +65,7 @@ const SECTION_TITLES: Array<[string, string]> = [
 	['/diagnostics', 'Diagnostics'],
 	['/sms', 'Messages'],
 	['/system', 'System'],
-	['/firewall', 'Firewall & security'],
+	['/firewall', 'Firewall'],
 	['/vpn', 'VPN'],
 	['/capabilities', 'Capabilities'],
 	['/settings', 'Settings'],

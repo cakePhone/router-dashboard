@@ -288,7 +288,7 @@
   {/snippet}
 
   {#snippet actions()}
-    <Button variant="ghost" onclick={refresh} loading={refreshing}>
+    <Button variant="ghost" onclick={refresh} loading={refreshing} class="max-sm:hidden">
       {#if !refreshing}<RefreshCw size={16} />{/if}
       Refresh
     </Button>
@@ -368,6 +368,7 @@
             value={filter}
             onchange={(value) => (filter = value as Filter)}
             ariaLabel="Filter messages"
+            class="max-sm:grid max-sm:w-full max-sm:grid-cols-2"
             items={[
               { value: 'all', label: 'All' },
               { value: 'unread', label: 'Unread' },

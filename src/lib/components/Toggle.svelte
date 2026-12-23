@@ -26,7 +26,7 @@
   {onclick}
   aria-label={label}
   class={cn(
-    'relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full border border-border-strong bg-black/40 p-0 transition-colors data-[state=checked]:border-brand data-[state=checked]:bg-brand disabled:opacity-50',
+    'relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full border border-border-strong bg-black/40 p-0 transition-colors before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-[""] data-[state=checked]:border-brand data-[state=checked]:bg-brand disabled:opacity-50',
     className,
   )}
 >

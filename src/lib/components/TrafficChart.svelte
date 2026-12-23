@@ -67,22 +67,24 @@
     anchor: 'start' | 'middle' | 'end';
   }
 
-  let compact = $state(false);
+  let container: HTMLDivElement | undefined = $state();
+  let measuredWidth = $state(0);
 
   $effect(() => {
-    const media = window.matchMedia('(max-width: 640px)');
-    compact = media.matches;
-    const update = () => (compact = media.matches);
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    if (!container) return;
+    const update = () => (measuredWidth = container?.clientWidth ?? 0);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
+    return () => observer.disconnect();
   });
 
   const WIDTH = 720;
-  const COMPACT_WIDTH = 380;
-  const width = $derived(compact ? COMPACT_WIDTH : WIDTH);
+  const compact = $derived(measuredWidth > 0 && measuredWidth < 480);
+  const width = $derived(measuredWidth > 0 ? Math.max(260, Math.round(measuredWidth)) : WIDTH);
   const pad = $derived(
     compact
-      ? { top: 14, right: 12, bottom: 24, left: 54 }
+      ? { top: 14, right: 12, bottom: 24, left: 60 }
       : { top: 16, right: 18, bottom: 30, left: 58 },
   );
   const Y_FRACTIONS = [0, 0.25, 0.5, 0.75, 1];
@@ -291,7 +293,7 @@
           })
         : [];
 
-    const xTicks: AxisTick[] = selectTickIndices(count, 5).map((index) => {
+    const xTicks: AxisTick[] = selectTickIndices(count, compact ? 3 : 5).map((index) => {
       const point = rawPoints[index];
       const center = centers[index];
       const isSingle = count <= 1;
@@ -341,7 +343,7 @@
     {emptyMessage}
   </div>
 {:else}
-  <div class="grid min-w-0 gap-[0.55rem]">
+  <div class="grid min-w-0 gap-[0.55rem]" bind:this={container}>
     {#if showLegend && isDual}
       <div
         class="flex flex-wrap justify-end gap-x-[0.85rem] gap-y-[0.35rem] font-mono text-[0.68rem] uppercase tracking-[0.05em] text-dim"

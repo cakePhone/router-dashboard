@@ -1,3 +1,7 @@
+export type SmsFolder = 'inbox' | 'sent' | 'drafts';
+
+export type SmsFilter = 'all' | 'unread';
+
 export interface SentSms {
 	id: number;
 	to: string;

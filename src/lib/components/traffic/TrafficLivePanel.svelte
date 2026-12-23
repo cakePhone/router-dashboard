@@ -3,12 +3,9 @@
   import ArrowDown from 'lucide-svelte/icons/arrow-down';
   import ArrowUp from 'lucide-svelte/icons/arrow-up';
   import ArrowDownUp from 'lucide-svelte/icons/arrow-down-up';
-  import Clock from 'lucide-svelte/icons/clock';
   import Gauge from 'lucide-svelte/icons/gauge';
-  import Signal from 'lucide-svelte/icons/signal';
   import Badge from '../Badge.svelte';
   import Banner from '../Banner.svelte';
-  import RelativeTime from '../RelativeTime.svelte';
   import Sparkline from '../Sparkline.svelte';
   import StatCard from '../StatCard.svelte';
   import {
@@ -30,47 +27,25 @@
     limits: TelemetryThresholds;
   } = $props();
 
-  function isNewerSnapshot(previous: string | null, incoming: string): boolean {
-    if (!previous) return true;
-    if (previous === incoming) return false;
-    const previousMs = Date.parse(previous);
-    const incomingMs = Date.parse(incoming);
-    if (Number.isFinite(previousMs) && Number.isFinite(incomingMs)) {
-      return incomingMs > previousMs;
-    }
-    return true;
-  }
-
   const snapshot = $derived(liveStore.snapshot);
   const currentError = $derived(liveStore.error);
   const isMock = $derived(mode === 'mock' || snapshot?.mode === 'mock');
-  const lastSampleAt = $derived(
-    lastSample ? new Date(lastSample.t).toISOString() : null,
-  );
-  const lteConnected = $derived(
-    Boolean(snapshot && (snapshot.lte.connected || snapshot.wan.connected)),
-  );
-  const signalLevel = $derived(snapshot?.lte.signalLevel ?? lastSample?.signalLevel ?? null);
-  const rsrp = $derived(snapshot?.lte.rsrp ?? lastSample?.rsrp ?? null);
-  const networkLabel = $derived(
-    snapshot?.lte.networkTypeLabel ?? lastSample?.networkType ?? 'Unknown',
-  );
-  const currentRx = $derived(snapshot?.lte.rxSpeedBps ?? lastSample?.rxSpeedBps ?? null);
-  const currentTx = $derived(snapshot?.lte.txSpeedBps ?? lastSample?.txSpeedBps ?? null);
+  const currentRx = $derived(lastSample?.rxSpeedBps ?? snapshot?.lte.rxSpeedBps ?? null);
+  const currentTx = $derived(lastSample?.txSpeedBps ?? snapshot?.lte.txSpeedBps ?? null);
   const rateHint = $derived(
-    snapshot
-      ? isMock
-        ? 'Demo data'
-        : 'Current rate'
+    isMock
+      ? 'Demo data'
       : lastSample
-        ? 'Last sampled rate'
-        : 'Waiting for first sample',
+        ? 'Live sample'
+        : snapshot
+          ? 'Current rate'
+          : 'Waiting for first sample',
   );
   const routerLimitBytes = $derived(
-    snapshot?.lte.dataLimitBytes ?? lastSample?.dataLimitBytes ?? null,
+    lastSample?.dataLimitBytes ?? snapshot?.lte.dataLimitBytes ?? null,
   );
   const routerUsedBytes = $derived(
-    snapshot?.lte.dataUsedBytes ?? lastSample?.dataUsedBytes ?? null,
+    lastSample?.dataUsedBytes ?? snapshot?.lte.dataUsedBytes ?? null,
   );
   const usedPercent = $derived(dataUsagePercent(routerUsedBytes, routerLimitBytes));
   const dataLimitValue = $derived(
@@ -114,19 +89,17 @@
       };
     }),
   );
-  let lastSpeedStamp: string | null = untrack(() => snapshot?.fetchedAt ?? null);
+  let lastSpeedT: number | null = untrack(() => lastSample?.t ?? null);
 
   $effect(() => {
-    const next = snapshot;
-    if (!next) return;
-    if (!isNewerSnapshot(lastSpeedStamp, next.fetchedAt)) return;
-    lastSpeedStamp = next.fetchedAt;
-    const rx = next.lte.rxSpeedBps ?? 0;
-    const tx = next.lte.txSpeedBps ?? 0;
+    const sample = lastSample;
+    if (!sample) return;
+    if (lastSpeedT !== null && sample.t <= lastSpeedT) return;
+    lastSpeedT = sample.t;
     const previous = untrack(() => speedHistory);
     speedHistory = {
-      rx: [...previous.rx, rx].slice(-24),
-      tx: [...previous.tx, tx].slice(-24),
+      rx: [...previous.rx, sample.rxSpeedBps ?? 0].slice(-24),
+      tx: [...previous.tx, sample.txSpeedBps ?? 0].slice(-24),
     };
   });
 </script>
@@ -158,42 +131,6 @@
 {#if snapshot?.warnings.length}
   <Banner tone="warn">{snapshot.warnings.join(' ')}</Banner>
 {/if}
-
-<div
-  class="mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-[0.65rem] rounded-md border border-border bg-surface-soft/60 px-3.5 py-2.5 text-[0.78rem]"
->
-  <div class="flex min-w-0 flex-wrap items-center gap-x-[0.95rem] gap-y-2">
-    <Badge tone={snapshot ? (lteConnected ? 'success' : 'warn') : 'neutral'} dot>
-      {snapshot ? (lteConnected ? 'Connected' : 'Offline') : 'Unavailable'}
-    </Badge>
-    <span class="inline-flex items-center gap-[0.3rem] text-[0.76rem] text-muted">
-      <Signal size={14} />
-      <span class="text-dim">Signal</span>
-      <strong class="font-semibold text-fg">{signalLevel === null ? '-' : `${signalLevel} / 5`}</strong>
-    </span>
-    <span class="inline-flex items-center gap-[0.3rem] text-[0.76rem] text-muted">
-      <span class="text-dim">RSRP</span>
-      <strong class="font-semibold text-fg">{rsrp === null ? '-' : `${rsrp} dBm`}</strong>
-    </span>
-  </div>
-  <div class="flex min-w-0 flex-wrap items-center gap-x-[0.95rem] gap-y-2">
-    <span class="inline-flex items-center gap-[0.3rem] text-[0.76rem] text-muted">
-      <span class="text-dim">Network</span>
-      <strong class="font-semibold text-fg">{networkLabel}</strong>
-    </span>
-    <span class="inline-flex items-center gap-[0.3rem] text-[0.76rem] text-muted">
-      <Clock size={14} />
-      <span class="text-dim">Last sample</span>
-      <strong class="font-semibold text-fg">
-        {#if lastSampleAt}
-          <RelativeTime iso={lastSampleAt} />
-        {:else}
-          -
-        {/if}
-      </strong>
-    </span>
-  </div>
-</div>
 
 <div class="grid grid-cols-4 gap-4 max-[1240px]:grid-cols-2 max-[760px]:grid-cols-1">
   <StatCard

@@ -1,6 +1,5 @@
 import { fail } from '@sveltejs/kit';
 import { defer } from '../../lib/server/defer';
-import { collectOnce } from '../../lib/server/telemetry/collector';
 import { getTelemetryStore } from '../../lib/server/telemetry/store';
 import type { ApiError } from '../../lib/types';
 import type { Actions, PageServerLoad } from './$types';
@@ -68,20 +67,5 @@ export const actions: Actions = {
 		}
 
 		return { success: 'Alert acknowledged.', action: 'acknowledge' };
-	},
-
-	sample: async () => {
-		const ok = await collectOnce();
-		if (!ok) {
-			return fail(502, {
-				error: {
-					code: 'network',
-					message: 'Router poll failed; check connection',
-				} satisfies ApiError,
-				action: 'sample',
-			});
-		}
-
-		return { success: 'Sample recorded.', action: 'sample' };
 	},
 };

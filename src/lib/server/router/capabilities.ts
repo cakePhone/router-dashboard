@@ -416,8 +416,9 @@ export const FEATURE_MATRIX: CapabilityEntry[] = [
 		id: 'devices.block',
 		area: 'devices',
 		label: 'Device blocking, unblocking and per-device access restrictions',
-		status: 'unverified',
-		detail: 'Device blocking and access restrictions are not available here.',
+		status: 'supported',
+		detail:
+			'Per-device Block/Unblock controls on Devices manage router access-control rules using the active blacklist or whitelist mode. Access control must be enabled on Firewall; only rules for the selected MAC are changed.',
 		source: 'Router',
 	},
 	{

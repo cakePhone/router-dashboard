@@ -1,14 +1,12 @@
 import Activity from 'lucide-svelte/icons/activity';
 import Cpu from 'lucide-svelte/icons/cpu';
 import House from 'lucide-svelte/icons/house';
-import ListChecks from 'lucide-svelte/icons/list-checks';
 import LockKeyhole from 'lucide-svelte/icons/lock-keyhole';
 import MessageSquare from 'lucide-svelte/icons/message-square';
 import RadioTower from 'lucide-svelte/icons/radio-tower';
 import RouterIcon from 'lucide-svelte/icons/router';
 import Settings from 'lucide-svelte/icons/settings';
 import ShieldCheck from 'lucide-svelte/icons/shield-check';
-import Terminal from 'lucide-svelte/icons/terminal';
 import Users from 'lucide-svelte/icons/users';
 import Wifi from 'lucide-svelte/icons/wifi';
 
@@ -32,7 +30,6 @@ export const NAV_SECTIONS: NavSection[] = [
 			{ href: '/wifi', label: 'Wi-Fi', icon: Wifi },
 			{ href: '/devices', label: 'Devices', icon: Users },
 			{ href: '/traffic', label: 'Traffic', icon: Activity },
-			{ href: '/diagnostics', label: 'Diagnostics', icon: Terminal },
 		],
 	},
 	{
@@ -48,7 +45,6 @@ export const NAV_SECTIONS: NavSection[] = [
 			{ href: '/system', label: 'System', icon: Cpu },
 			{ href: '/firewall', label: 'Firewall', icon: ShieldCheck },
 			{ href: '/vpn', label: 'VPN', icon: LockKeyhole },
-			{ href: '/capabilities', label: 'Capabilities', icon: ListChecks },
 			{ href: '/settings', label: 'Settings', icon: Settings },
 		],
 	},
@@ -62,12 +58,10 @@ const SECTION_TITLES: Array<[string, string]> = [
 	['/wifi', 'Wi-Fi'],
 	['/devices', 'Devices'],
 	['/traffic', 'Traffic'],
-	['/diagnostics', 'Diagnostics'],
 	['/sms', 'Messages'],
 	['/system', 'System'],
 	['/firewall', 'Firewall'],
 	['/vpn', 'VPN'],
-	['/capabilities', 'Capabilities'],
 	['/settings', 'Settings'],
 ];
 

@@ -136,9 +136,12 @@ export class RouterClient {
 	private readonly config: RouterConfig;
 	private readonly fetchImpl: RouterFetch;
 	private readonly api: MercusysApi;
+	private readonly priorityApi: MercusysApi;
 	private session: RouterSession | null = null;
 	private loginPromise: Promise<void> | null = null;
-	private queue: Promise<void> = Promise.resolve();
+	private queueActive = false;
+	private readonly priorityQueue: Array<() => void> = [];
+	private readonly normalQueue: Array<() => void> = [];
 	private snapshotCache: { at: number; snapshot: RouterSnapshot } | null = null;
 	private snapshotPromise: Promise<RouterSnapshot> | null = null;
 	private authFailure: { at: number; error: RouterError } | null = null;
@@ -161,6 +164,7 @@ export class RouterClient {
 		this.config = config;
 		this.fetchImpl = fetchImpl;
 		this.api = new MercusysApi({ act: (acts) => this.act(acts) });
+		this.priorityApi = new MercusysApi({ act: (acts) => this.act(acts, true) });
 	}
 
 	get mode(): RouterConfig['mode'] {
@@ -394,17 +398,39 @@ export class RouterClient {
 		return this.loginPromise;
 	}
 
-	private enqueue<T>(task: () => Promise<T>): Promise<T> {
-		const run = this.queue.then(task, task);
-		this.queue = run.then(
-			() => undefined,
-			() => undefined,
-		);
-		return run;
+	private enqueue<T>(task: () => Promise<T>, priority = false): Promise<T> {
+		return new Promise<T>((resolve, reject) => {
+			const start = () => {
+				this.queueActive = true;
+				let result: Promise<T>;
+				try {
+					result = Promise.resolve(task());
+				} catch (error) {
+					result = Promise.reject(error);
+				}
+				result
+					.then(
+						(value) => resolve(value),
+						(error) => reject(error),
+					)
+					.finally(() => {
+						this.queueActive = false;
+						this.drainQueue();
+					});
+			};
+			(priority ? this.priorityQueue : this.normalQueue).push(start);
+			this.drainQueue();
+		});
 	}
 
-	private act(acts: Act[]): Promise<ActResponse> {
-		return this.enqueue(() => this.actInternal(acts));
+	private drainQueue(): void {
+		if (this.queueActive) return;
+		const next = this.priorityQueue.shift() ?? this.normalQueue.shift();
+		if (next) next();
+	}
+
+	private act(acts: Act[], priority = false): Promise<ActResponse> {
+		return this.enqueue(() => this.actInternal(acts), priority);
 	}
 
 	private async actInternal(acts: Act[], retried = false): Promise<ActResponse> {
@@ -1141,7 +1167,7 @@ export class RouterClient {
 				return { ok: true, data: lte };
 			}
 			this.assertLive();
-			const lte = await this.api.getLteStatus();
+			const lte = await this.priorityApi.getLteStatus();
 			this.applyCachedThroughput(lte);
 			return { ok: true, data: lte };
 		} catch (error) {

@@ -49,6 +49,8 @@
   import { createTopicResource } from '../../lib/realtime.svelte';
   import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
   import { liveStore } from '../../lib/live.svelte';
+  import type { FirewallExtraData } from '../../lib/components/firewall/types';
+  import { FIREWALL_TOPICS } from '../firewall/topics';
   import type {
     ApiError,
     ConnectionKind,
@@ -208,13 +210,52 @@
     return [ip, hostname].filter(Boolean).join(' · ');
   }
 
+  type AclState = FirewallExtraData['acl'];
+  type AclStatus = 'allowed' | 'blocked' | 'inactive' | 'unavailable';
+
+  function aclAccessFor(acl: AclState | null | undefined, mac: string) {
+    if (!acl || acl.error) {
+      return {
+        status: 'unavailable' as AclStatus,
+        blocked: false,
+        activeKind: null,
+        matchingRules: [],
+      };
+    }
+    const normalized = normalizeMac(mac);
+    const matchingRules = acl.rules.filter((rule) => normalizeMac(rule.mac) === normalized);
+    if (!acl.enabled) {
+      return {
+        status: 'inactive' as AclStatus,
+        blocked: false,
+        activeKind: acl.mode,
+        matchingRules,
+      };
+    }
+    const activeKind = acl.mode === 'black' ? 'black' : 'white';
+    const activeRules = matchingRules.filter((rule) => rule.kind === activeKind);
+    const hasEnabledRule = activeRules.some((rule) => rule.enabled);
+    const blocked = acl.mode === 'black' ? hasEnabledRule : !hasEnabledRule;
+    return {
+      status: (blocked ? 'blocked' : 'allowed') as AclStatus,
+      blocked,
+      activeKind,
+      matchingRules,
+    };
+  }
+
   const contentResource = new PromiseResource<Awaited<PageProps['data']['content']>>();
   $effect(() => contentResource.track(data.content));
   const devicesTopic = createTopicResource<StoredDevice[]>(
     REALTIME_TOPICS.devicesList,
     () => data.content.then((value) => value.devices),
   );
+  const aclResource = createTopicResource<FirewallExtraData['acl']>(
+    FIREWALL_TOPICS.acl,
+    () => data.content.then((value) => value.acl),
+  );
   const content = $derived(contentResource.value);
+  const acl = $derived(aclResource.value);
   const dataError = $derived.by((): ApiError | null => {
     if (content?.error) return content.error;
     if (contentResource.error) {
@@ -375,13 +416,21 @@
     <Banner tone="warn">{warnings.join(' ')}</Banner>
   {/if}
 
-  <Banner tone="info">
-    <strong>Device blocking is not available.</strong>
-    <span>
-      Access restrictions and per-device blocking are not available here. Aliases, groups and
-      presence history are saved in this dashboard.
-    </span>
-  </Banner>
+  {#if acl?.error}
+    <Banner tone="warn">
+      <strong>Access control status is unavailable.</strong>
+      <span>{acl?.error}</span>
+    </Banner>
+  {:else if acl && !acl.enabled}
+    <Banner tone="info">
+      <strong>Access control is off.</strong>
+      <span>
+        Device blocking is inactive until access control is enabled in
+        <a class="text-brand underline underline-offset-2" href="/firewall">Firewall</a>. Existing
+        access control rules are preserved.
+      </span>
+    </Banner>
+  {/if}
 
   <div class="grid gap-4">
     <div class="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3 max-[640px]:grid-cols-2">
@@ -478,6 +527,7 @@
             {const upSpeed = $derived(current?.upSpeed)}
             {const firstSeenIso = $derived(isoFromMs(device.firstSeen))}
             {const lastSeenIso = $derived(isoFromMs(device.lastSeen))}
+            {const access = $derived(aclAccessFor(acl, device.mac))}
             <details
               class={cn(
                 'group/device overflow-hidden rounded-[0.85rem] border border-border/80 bg-surface-soft/55 transition open:border-brand/30 open:bg-surface-soft/70',
@@ -562,6 +612,13 @@
                     <Badge tone={connectionTone(connection)}>{connectionLabel(connection)}</Badge>
                     {#if device.group}
                       <Badge tone="neutral">{device.group}</Badge>
+                    {/if}
+                    {#if access.status === 'blocked'}
+                      <Badge tone="danger" dot>Blocked</Badge>
+                    {:else if access.status === 'allowed'}
+                      <Badge tone="success" dot>Allowed</Badge>
+                    {:else if access.status === 'inactive'}
+                      <Badge tone="neutral">ACL off</Badge>
                     {/if}
                     {#if device.present}
                       <Badge tone="success" dot>Online now</Badge>
@@ -699,6 +756,75 @@
                         <DetailRow label="Group" value={device.group} />
                       {/if}
                     </DetailList>
+                  </section>
+
+                  <section class="grid min-w-0 content-start gap-[0.55rem]">
+                    <h3 class="m-0 font-mono text-[0.7rem] font-normal uppercase tracking-[0.06em] text-muted">
+                      Access control
+                    </h3>
+                    {#if !acl || acl.error}
+                      <p class="text-[0.72rem] leading-normal text-dim">
+                        Access control status is unavailable.{#if acl?.error}
+                          {' '}{acl?.error}{/if}
+                        Manage device rules on
+                        <a class="text-brand underline underline-offset-2" href="/firewall">Firewall</a>.
+                      </p>
+                    {:else if !acl.enabled}
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Badge tone="neutral">Access control off</Badge>
+                        <span class="text-[0.72rem] leading-normal text-dim">
+                          Device blocking is inactive until access control is enabled on
+                          <a class="text-brand underline underline-offset-2" href="/firewall">Firewall</a>.
+                        </span>
+                      </div>
+                      <p class="text-[0.72rem] leading-normal text-dim">
+                        Existing rules are preserved. Enable access control to block or unblock
+                        devices from this page.
+                      </p>
+                    {:else}
+                      <div class="flex flex-wrap items-center gap-2">
+                        {#if access.status === 'blocked'}
+                          <Badge tone="danger" dot>Blocked</Badge>
+                        {:else}
+                          <Badge tone="success" dot>Allowed</Badge>
+                        {/if}
+                        <span class="text-[0.72rem] leading-normal text-dim">
+                          {#if access.activeKind === 'black'}
+                            Blacklist mode: devices are allowed unless a blacklist rule blocks them.
+                          {:else}
+                            Whitelist mode: devices are blocked unless a whitelist rule allows them.
+                          {/if}
+                        </span>
+                      </div>
+                      <form
+                        method="POST"
+                        action="?/setDeviceBlocked"
+                        {@attach enhanceAction}
+                        class="flex flex-wrap items-center gap-2"
+                      >
+                        <input type="hidden" name="mac" value={device.mac} />
+                        <input type="hidden" name="name" value={device.alias || hostname} />
+                        <input type="hidden" name="blocked" value={access.blocked ? '0' : '1'} />
+                        <Button
+                          variant={access.blocked ? 'soft' : 'danger'}
+                          size="sm"
+                          type="submit"
+                        >
+                          {access.blocked ? 'Unblock device' : 'Block device'}
+                        </Button>
+                        <span class="text-[0.72rem] leading-normal text-dim">
+                          {#if access.activeKind === 'black'}
+                            {access.blocked
+                              ? "Unblocking disables this device's blacklist rule."
+                              : 'Blocking adds or enables a blacklist rule for this MAC.'}
+                          {:else}
+                            {access.blocked
+                              ? 'Unblocking adds or enables a whitelist rule for this MAC.'
+                              : "Blocking disables this device's whitelist rule."}
+                          {/if}
+                        </span>
+                      </form>
+                    {/if}
                   </section>
 
                   <section class="grid min-w-0 content-start gap-[0.55rem]">

@@ -151,14 +151,6 @@
     <Banner tone="warn">{snapshot.warnings.join(' ')}</Banner>
   {/if}
 
-  <Banner tone="info">
-    <strong>Policy controls are available below.</strong>
-    <span>
-      Port forwarding, port triggering, access control and parental controls are managed here.
-      DMZ and UPnP remain in <a class="text-brand underline underline-offset-2" href="/settings">Settings</a>.
-    </span>
-  </Banner>
-
   <div class="grid gap-4">
     <GlassPanel padding="lg">
       <PanelHeader eyebrow="Monitored posture" title="Security posture facts">
@@ -350,17 +342,6 @@
       {/if}
     </GlassPanel>
 
-    <GlassPanel padding="lg">
-      <PanelHeader eyebrow="Reference" title="Feature availability">
-        {#snippet icon()}<ShieldCheck size={18} />{/snippet}
-      </PanelHeader>
-      <Note>
-        Feature availability for firewall, security and every other area is documented on
-        <a href="/capabilities">Capabilities</a>. Supported: available on this router. Read only:
-        displayed without change controls. Unverified: not reliable enough to expose a control.
-        Unsupported: not available on this router.
-      </Note>
-    </GlassPanel>
   </div>
 {:else if error}
   <ErrorState error={error} onRetry={() => { void refreshAll(); }} />

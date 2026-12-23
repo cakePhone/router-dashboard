@@ -30,7 +30,7 @@ describe('feature availability matrix', () => {
 		expect(byId.get('vpn.client')?.status).toBe('supported');
 		expect(byId.get('vpn.wireguard')?.status).toBe('unsupported');
 		expect(byId.get('network.static-routes')?.status).toBe('unverified');
-		expect(byId.get('devices.block')?.status).toBe('unverified');
+		expect(byId.get('devices.block')?.status).toBe('supported');
 		expect(byId.get('system.cpu-memory')?.status).toBe('unsupported');
 		expect(byId.get('system.uptime')?.status).toBe('unsupported');
 		expect(byId.get('wifi.toggle')?.status).toBe('supported');

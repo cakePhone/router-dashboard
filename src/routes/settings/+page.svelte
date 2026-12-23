@@ -3,7 +3,6 @@
   import { enhanceAction } from '../../lib/attachments';
   import Activity from 'lucide-svelte/icons/activity';
   import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
-  import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import Terminal from 'lucide-svelte/icons/terminal';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
@@ -15,7 +14,6 @@
   import RelativeTime from '../../lib/components/RelativeTime.svelte';
   import DetailList from '../../lib/components/ui/DetailList.svelte';
   import DetailRow from '../../lib/components/ui/DetailRow.svelte';
-  import PageFootnote from '../../lib/components/ui/PageFootnote.svelte';
   import PanelHeader from '../../lib/components/ui/PanelHeader.svelte';
   import CloudSettingsPanel from '../../lib/components/settings/CloudSettingsPanel.svelte';
   import DhcpSettingsPanel from '../../lib/components/settings/DhcpSettingsPanel.svelte';
@@ -200,18 +198,11 @@
 
         <p class="mt-3 text-[0.75rem] leading-relaxed text-dim">
           Reset if the router session gets stuck; the next request signs in again. Router reboot and
-          event history live on <a class="text-brand underline underline-offset-2" href="/system">System</a>;
-          connectivity tools are on <a class="text-brand underline underline-offset-2" href="/diagnostics">Diagnostics</a>;
-          full feature availability is on <a class="text-brand underline underline-offset-2" href="/capabilities">Capabilities</a>.
+          event history live on <a class="text-brand underline underline-offset-2" href="/system">System</a>.
         </p>
       </GlassPanel>
     </div>
   </div>
-
-  <PageFootnote>
-    <ShieldCheck size={14} />
-    Changes are validated before reaching the router.
-  </PageFootnote>
 {:else}
   <PageLoading label="Loading settings…" panels={4} />
 {/if}

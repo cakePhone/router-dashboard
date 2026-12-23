@@ -27,13 +27,6 @@
 
 {#if loading}
   <div
-    class="mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 rounded-md border border-border bg-surface-soft/60 px-3.5 py-2.5 text-[0.78rem]"
-    aria-busy="true"
-  >
-    <span class="h-4 w-48 animate-pulse rounded bg-white/10"></span>
-    <span class="h-4 w-32 animate-pulse rounded bg-white/10"></span>
-  </div>
-  <div
     class="grid grid-cols-4 gap-4 max-[1240px]:grid-cols-2 max-[760px]:grid-cols-1"
     aria-busy="true"
   >

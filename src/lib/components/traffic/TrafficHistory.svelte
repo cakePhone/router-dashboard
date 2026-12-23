@@ -160,7 +160,7 @@
           value={String(rangeHours)}
           onchange={(value) => selectRange(Number(value) as RangeHours)}
           ariaLabel="History range"
-          class="rounded-full border border-border bg-surface-soft/65 p-0.5"
+          class="max-w-full rounded-lg border border-border bg-surface-soft/65 p-0.5"
           items={RANGE_OPTIONS.map((option) => ({ value: String(option.hours), label: option.short }))}
         />
         {#if rangeLoading}<span class="text-dim">Loading…</span>{/if}

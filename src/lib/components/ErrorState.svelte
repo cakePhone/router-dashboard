@@ -1,7 +1,7 @@
 <script lang="ts">
   import CircleAlert from 'lucide-svelte/icons/circle-alert';
   import RefreshCw from 'lucide-svelte/icons/refresh-cw';
-  import Terminal from 'lucide-svelte/icons/terminal';
+  import Settings from 'lucide-svelte/icons/settings';
   import { buttonVariants } from './ui/button-variants';
   import type { ApiError } from '../types';
   import Badge from './Badge.svelte';
@@ -62,8 +62,8 @@
         </Button>
       {/if}
       <a class={buttonVariants('ghost')} href="/settings">
-        <Terminal size={16} />
-        Diagnostics
+        <Settings size={16} />
+        Settings
       </a>
     </div>
   </div>

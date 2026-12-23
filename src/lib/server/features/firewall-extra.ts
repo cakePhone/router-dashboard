@@ -1639,6 +1639,104 @@ export async function saveAclSettings(input: { enabled: boolean; mode: string })
 	]);
 }
 
+export async function loadAclState(): Promise<FirewallExtraData['acl']> {
+	const client = getRouterClient();
+	if (client.mode === 'mock') {
+		return { ...clone(mockState.acl), error: null };
+	}
+	try {
+		const data = buildAclData(await readRawAcl(client));
+		return { ...data, error: null };
+	} catch (error) {
+		return {
+			enabled: false,
+			mode: 'black',
+			defaultAction: '',
+			rules: [],
+			error: errorMessage(error),
+		};
+	}
+}
+
+function truncateUtf8(value: string, maxLength: number): string {
+	let result = '';
+	for (const char of value) {
+		const next = result + char;
+		if (next.length > maxLength || utf8Length(next) > maxLength) break;
+		result = next;
+	}
+	return result;
+}
+
+function sanitizeAclRuleName(raw: string | undefined, mac: string): string {
+	let replaced = '';
+	for (const char of raw ?? '') {
+		const code = char.charCodeAt(0);
+		if (code <= 0x1f || code === 0x7f || '\\/"*?<>|&:'.includes(char)) {
+			replaced += ' ';
+		} else {
+			replaced += char;
+		}
+	}
+	const cleaned = replaced.replace(/\s+/g, ' ').trim();
+	const fallback = mac.replace(/[^0-9A-Fa-f]/g, '') || 'Device';
+	const value = cleaned || fallback;
+	return truncateUtf8(value, 32).trim() || 'Device';
+}
+
+export interface DeviceBlockingInput {
+	mac: string;
+	blocked: boolean;
+	name?: string;
+}
+
+/**
+ * Block or unblock one device using the router's active access-control mode.
+ *
+ * Blacklist mode: blocked devices have an enabled blacklist rule.
+ * Whitelist mode: allowed devices have an enabled whitelist rule, so every
+ * other device is blocked. Only rules for the requested MAC are touched.
+ */
+export async function setDeviceBlocked(input: DeviceBlockingInput): Promise<void> {
+	const mac = normalizeMac(input.mac);
+	if (!isValidMac(mac)) throw new RouterError('Enter a valid MAC address.', 'unsupported');
+
+	const acl = await loadAclState();
+	if (acl.error) {
+		throw new RouterError(`Could not read access control rules: ${acl.error}`, 'unsupported');
+	}
+	if (!acl.enabled) {
+		throw new RouterError(
+			'Access control is disabled. Enable it on the Firewall page first.',
+			'unsupported',
+		);
+	}
+
+	const activeKind: AclMode = acl.mode === 'black' ? 'black' : 'white';
+	const matching = acl.rules.filter(
+		(rule) => normalizeMac(rule.mac) === mac && rule.kind === activeKind,
+	);
+	// In blacklist mode a rule blocks the device; in whitelist mode a rule allows it.
+	const shouldEnable = activeKind === 'black' ? input.blocked : !input.blocked;
+
+	if (shouldEnable) {
+		if (matching.some((rule) => rule.enabled)) return;
+		const disabled = matching.find((rule) => !rule.enabled);
+		if (disabled) {
+			await toggleAclRule(disabled.id, true);
+			return;
+		}
+		const sameMacRule = acl.rules.find((rule) => normalizeMac(rule.mac) === mac && rule.name);
+		const name = sanitizeAclRuleName(input.name || sameMacRule?.name, mac);
+		await saveAclRule({ name, mac, kind: activeKind, enabled: true });
+		return;
+	}
+
+	for (const rule of matching.filter((item) => item.enabled)) {
+		await toggleAclRule(rule.id, false);
+	}
+}
+
 /* -------------------------------------------------------------------------- */
 /* Parental controls                                                           */
 /* -------------------------------------------------------------------------- */

@@ -17,7 +17,7 @@ An OpenWrt LuCI-inspired management suite for the **Mercusys MB115-4G** router, 
 - **VPN** with OpenVPN server configuration/certificate generation and OpenVPN/PPTP/L2TP client profiles, connect/disconnect, PPTP/L2TP add/edit/delete and VPN client device access list.
 - **Settings** with host/guest Wi-Fi SSID, password, channel and hidden-network editing, DHCP server configuration, LTE mobile data/roaming toggles, DMZ/UPnP controls, a Mercusys ID cloud sign-in/binding panel and dashboard session tools. Unsupported write schemas are omitted rather than guessed.
 - **Typed router API wrapper** (`MercusysApi`) with protocol parsers, validation, injected transport and unit tests.
-- **Capabilities** page (`docs/recon.md` + `capabilities.ts`) documenting what the MB115 truly exposes, grouped by area with counts. Unverified OID schemas are read-only or omitted, never faked.
+- **Capabilities** matrix (`/api/capabilities`, `docs/recon.md` + `capabilities.ts`) documenting what the MB115 truly exposes. Unverified OID schemas are read-only or omitted, never faked.
 - **Saved history** under `DASHBOARD_DATA_DIR` (volume-backed in Docker) surviving restarts, with router samples, activity history, aliases and alerts.
 - **Live updates** over one topic-based SSE stream: router snapshots, signal/traffic samples, events, alerts and per-panel settings update open pages automatically, and saving one panel does not reload unrelated panels.
 - **Demo mode** (`ROUTER_MOCK=1`) with realistic mutable mock state and clearly marked simulated diagnostics/history.
@@ -197,30 +197,28 @@ instead.
 
 ## Routes and API endpoints
 
-| Path                | Purpose                                                            |
-| ------------------- | ------------------------------------------------------------------ |
-| `/`                 | Overview summary with automatic updates                            |
-| `/network`          | WAN/LAN/IPv6, DHCP leases/reservations, DDNS and LAN IP edit       |
-| `/cellular`         | LTE status/signal, APN profiles, network/band/cell lock, SIM/data  |
-| `/wifi`             | Radios, clients, WPS, advanced radio, guest access, schedules      |
-| `/devices`          | Device identities, aliases, groups, presence, vendor lookup        |
-| `/traffic`          | Current speeds, router data counter, history and alerts            |
-| `/diagnostics`      | Host connectivity/ping/traceroute/DNS + router diagnostic/stats    |
-| `/sms`              | Inbox, sent, drafts, compose/send, SMS settings and USSD           |
-| `/system`           | Hardware/firmware, events, LED/admin/syslog settings, reboot       |
-| `/firewall`         | Port forwarding/triggering, ACL, parental controls/URL filters     |
-| `/vpn`              | OpenVPN server, VPN client profiles/connect and client devices     |
-| `/capabilities`     | Full feature-availability matrix grouped by area                   |
-| `/settings`         | Router configuration, Mercusys ID and session controls             |
-| `/api/snapshot`     | JSON snapshot result                                               |
-| `/api/stream`       | Snapshot update stream                                             |
-| `/api/health`       | Health check with router latency/firmware                          |
-| `/api/traffic`      | Traffic summary, samples and history series (`?hours=` up to 8760) |
-| `/api/events`       | Event history (`?limit=`)                                          |
-| `/api/capabilities` | Full feature-availability matrix                                   |
-| `/api/cloud`        | Mercusys ID status/bootstrap and bind-status/login/unbind proxy    |
-| `/api/background`   | Same-origin cached daily Unsplash image (ETag, immutable cache)    |
-| `/api/ping`         | Container liveness, never contacts the router                      |
+| Path                | Purpose                                                           |
+| ------------------- | ----------------------------------------------------------------- |
+| `/`                 | Overview summary with automatic updates                           |
+| `/network`          | WAN/LAN/IPv6, DHCP leases/reservations, DDNS and LAN IP edit      |
+| `/cellular`         | LTE status/signal, APN profiles, network/band/cell lock, SIM/data |
+| `/wifi`             | Radios, clients, WPS, advanced radio, guest access, schedules     |
+| `/devices`          | Device identities, aliases, groups, presence, vendor lookup       |
+| `/traffic`          | Current speeds, router data counter, history and alerts           |
+| `/sms`              | Inbox, sent, drafts, compose/send, SMS settings and USSD          |
+| `/system`           | Hardware/firmware, events, LED/admin/syslog settings, reboot      |
+| `/firewall`         | Port forwarding/triggering, ACL, parental controls/URL filters    |
+| `/vpn`              | OpenVPN server, VPN client profiles/connect and client devices    |
+| `/settings`         | Router configuration, Mercusys ID and session controls            |
+| `/api/snapshot`     | JSON snapshot result                                              |
+| `/api/stream`       | Snapshot update stream                                            |
+| `/api/health`       | Health check with router latency/firmware                         |
+| `/api/traffic`      | Traffic summary, samples and history series (`?hours=0.5..168`)   |
+| `/api/events`       | Event history (`?limit=`)                                         |
+| `/api/capabilities` | Full feature-availability matrix                                  |
+| `/api/cloud`        | Mercusys ID status/bootstrap and bind-status/login/unbind proxy   |
+| `/api/background`   | Same-origin cached daily Unsplash image (ETag, immutable cache)   |
+| `/api/ping`         | Container liveness, never contacts the router                     |
 
 ## Scripts
 

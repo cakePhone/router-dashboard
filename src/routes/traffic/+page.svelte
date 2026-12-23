@@ -1,12 +1,8 @@
 <script lang="ts">
   import { refreshAll } from '$app/navigation';
-  import { enhanceAction } from '../../lib/attachments';
-  import Activity from 'lucide-svelte/icons/activity';
-  import Button from '../../lib/components/Button.svelte';
-  import PageHeader from '../../lib/components/PageHeader.svelte';
   import TrafficAlerts from '../../lib/components/traffic/TrafficAlerts.svelte';
   import TrafficHistory from '../../lib/components/traffic/TrafficHistory.svelte';
-  import TrafficMeta from '../../lib/components/traffic/TrafficMeta.svelte';
+  import TrafficLive from '../../lib/components/traffic/TrafficLive.svelte';
   import TrafficThresholds from '../../lib/components/traffic/TrafficThresholds.svelte';
   import { liveStore } from '../../lib/live.svelte';
   import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
@@ -46,25 +42,8 @@
   <title>Traffic · Router Dashboard</title>
 </svelte:head>
 
-<PageHeader
-  eyebrow="Traffic"
-  title="Traffic"
-  description="LTE speeds, router data counter, history and threshold alerts."
->
-  {#snippet meta()}
-    <TrafficMeta mode={data.app.mode} {latestSample} />
-  {/snippet}
-  {#snippet actions()}
-    <form method="POST" action="?/sample" {@attach enhanceAction}>
-      <Button variant="soft" type="submit">
-        <Activity size={16} />
-        Sample now
-      </Button>
-    </form>
-  {/snippet}
-</PageHeader>
-
-<div class="mt-4 grid gap-4">
+<div class="grid gap-4">
+  <TrafficLive mode={data.app.mode} {latestSample} {thresholds} />
   <TrafficHistory history={data.history} mode={data.app.mode} />
   <div class="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
     <TrafficAlerts {alerts} />

@@ -1,51 +1,48 @@
 <script lang="ts">
   import { refreshAll } from '$app/navigation';
   import { untrack } from 'svelte';
-  import { enhanceAction, enhanceAttachment } from '../../lib/attachments';
-  import CheckCheck from 'lucide-svelte/icons/check-check';
-  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import Pencil from 'lucide-svelte/icons/pencil';
-  import Phone from 'lucide-svelte/icons/phone';
-  import Send from 'lucide-svelte/icons/send';
+  import ChevronDown from 'lucide-svelte/icons/chevron-down';
+  import Settings from 'lucide-svelte/icons/settings';
   import Signal from 'lucide-svelte/icons/signal';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import User from 'lucide-svelte/icons/user';
+  import { enhanceAttachment } from '../../lib/attachments';
   import Badge from '../../lib/components/Badge.svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import Button from '../../lib/components/Button.svelte';
   import ErrorState from '../../lib/components/ErrorState.svelte';
   import GlassPanel from '../../lib/components/GlassPanel.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
-  import EmptyState from '../../lib/components/ui/EmptyState.svelte';
-  import Field from '../../lib/components/ui/Field.svelte';
-  import Input from '../../lib/components/ui/Input.svelte';
-  import Note from '../../lib/components/ui/Note.svelte';
-  import PanelHeader from '../../lib/components/ui/PanelHeader.svelte';
-  import SearchInput from '../../lib/components/ui/SearchInput.svelte';
-  import SegmentedControl from '../../lib/components/ui/SegmentedControl.svelte';
-  import Textarea from '../../lib/components/ui/Textarea.svelte';
-  import { buttonVariants } from '../../lib/components/ui/button-variants';
-  import ConfirmButton from '../../lib/components/ui/ConfirmButton.svelte';
-  import { cn } from '../../lib/utils/cn';
   import PageLoading from '../../lib/components/PageLoading.svelte';
-  import RelativeTime from '../../lib/components/RelativeTime.svelte';
+  import SmsComposer from '../../lib/components/sms/SmsComposer.svelte';
+  import SmsConversationList from '../../lib/components/sms/SmsConversationList.svelte';
   import SmsSettingsPanel from '../../lib/components/sms/SmsSettingsPanel.svelte';
+  import SmsThread from '../../lib/components/sms/SmsThread.svelte';
+  import {
+    buildDraftConversations,
+    buildInboxConversations,
+    buildSentConversations,
+    conversationKey,
+    type ConversationListItem,
+  } from '../../lib/components/sms/conversations';
   import type {
     DraftSms,
     SentSms,
     SmsConfig,
+    SmsFilter,
+    SmsFolder,
     SmsPageData,
   } from '../../lib/components/sms/types';
+  import Field from '../../lib/components/ui/Field.svelte';
+  import Input from '../../lib/components/ui/Input.svelte';
+  import Note from '../../lib/components/ui/Note.svelte';
+  import PanelHeader from '../../lib/components/ui/PanelHeader.svelte';
+  import { buttonVariants } from '../../lib/components/ui/button-variants';
   import { useActionToast } from '../../lib/action-feedback.svelte';
-  import { formatDateTime } from '../../lib/format';
   import { liveStore } from '../../lib/live.svelte';
   import { PromiseResource } from '../../lib/promise-resource.svelte';
   import { createTopicResource } from '../../lib/realtime.svelte';
   import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
   import type { ApiError, Result, RouterSnapshot, SmsMessage } from '../../lib/types';
+  import { cn } from '../../lib/utils/cn';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -57,8 +54,8 @@
     ussd?: string;
     draftId?: number | null;
   };
-  type Filter = 'all' | 'unread';
-  type Folder = 'inbox' | 'sent' | 'drafts';
+  type Filter = SmsFilter;
+  type Folder = SmsFolder;
   type SentLoad = SmsPageData<SentSms> & { error: ApiError | null };
   type DraftLoad = SmsPageData<DraftSms> & { error: ApiError | null };
   type SettingsLoad = { settings: SmsConfig | null; error: ApiError | null };
@@ -68,19 +65,13 @@
   let phone = $state('');
   let draft = $state('');
   let editingDraft = $state<DraftSms | null>(null);
+  let selectedKey = $state<string | null>(null);
+  let mobileView = $state<'list' | 'thread'>('list');
+  let utilitiesOpen = $state(false);
   let command = $state('*#100#');
-  let sending = $state(false);
   let ussdPending = $state(false);
   let ussdResponse = $state<string | null>(null);
   let handledForm: ActionData | null = null;
-
-  const enhanceSend = enhanceAttachment(() => {
-    sending = true;
-    return async ({ update }) => {
-      await update();
-      sending = false;
-    };
-  });
 
   const enhanceUssd = enhanceAttachment(() => {
     ussdPending = true;
@@ -244,27 +235,150 @@
   });
   const settingsLoading = $derived(settingsResource.loading && smsSettings === null);
 
-  const charCount = $derived(draft.length);
-  const gsm7 =
-    /^[@£$¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./:;<=>?¡ÄÖÑÜ§¿äöñüà^{}[~\]|\\\n\r A-Za-z0-9]*$/;
-  const unicodeDraft = $derived(draft.length > 0 && !gsm7.test(draft));
-  const segments = $derived(
-    draft.length === 0
-      ? 0
-      : draft.length <= (unicodeDraft ? 70 : 160)
-        ? 1
-        : Math.ceil(draft.length / (unicodeDraft ? 67 : 153)),
-  );
-  const encodingLabel = $derived(unicodeDraft ? 'UCS-2' : 'GSM-7');
-
-  const filtered = $derived.by(() => {
+  const inboxConversations = $derived(buildInboxConversations(messages));
+  const inboxList = $derived.by((): ConversationListItem[] => {
     const q = query.trim().toLowerCase();
-    return messages.filter((message) => {
-      const matchesFilter = filter === 'all' || message.unread;
-      const matchesQuery =
-        !q || `${message.from} ${message.content}`.toLowerCase().includes(q);
-      return matchesFilter && matchesQuery;
-    });
+    return inboxConversations
+      .filter((conversation) => {
+        if (filter === 'unread' && conversation.unreadCount === 0) return false;
+        if (!q) return true;
+        return (
+          conversation.key.toLowerCase().includes(q) ||
+          conversation.messages.some((message) => message.content.toLowerCase().includes(q))
+        );
+      })
+      .map((conversation) => ({
+        key: conversation.key,
+        preview: conversation.latest.content,
+        unreadCount: conversation.unreadCount,
+        timeIso: conversation.latest.receivedAt || null,
+      }));
+  });
+
+  const sentConversations = $derived(buildSentConversations(sentItems));
+  const sentList = $derived.by((): ConversationListItem[] => {
+    const q = query.trim().toLowerCase();
+    return sentConversations
+      .filter(
+        (conversation) =>
+          !q ||
+          conversation.key.toLowerCase().includes(q) ||
+          conversation.items.some((item) => item.content.toLowerCase().includes(q)),
+      )
+      .map((conversation) => ({
+        key: conversation.key,
+        preview: conversation.latest.content,
+        unreadCount: 0,
+        timeIso: conversation.latest.sentAt || null,
+        meta: conversation.latest.sentAt ? undefined : 'Sent',
+      }));
+  });
+
+  const draftConversations = $derived(buildDraftConversations(draftItems));
+  const draftList = $derived.by((): ConversationListItem[] => {
+    const q = query.trim().toLowerCase();
+    return draftConversations
+      .filter(
+        (conversation) =>
+          !q ||
+          conversation.key.toLowerCase().includes(q) ||
+          conversation.items.some((item) => item.content.toLowerCase().includes(q)),
+      )
+      .map((conversation) => ({
+        key: conversation.key,
+        preview: conversation.latest.content,
+        unreadCount: 0,
+        timeIso: null,
+        meta: `Draft · page ${conversation.latest.page}`,
+      }));
+  });
+
+  const listItems = $derived.by((): ConversationListItem[] =>
+    folder === 'inbox' ? inboxList : folder === 'sent' ? sentList : draftList,
+  );
+  const listError = $derived(
+    folder === 'sent' ? sentError : folder === 'drafts' ? draftsError : null,
+  );
+  const listLoading = $derived(
+    folder === 'sent' ? sentLoading : folder === 'drafts' ? draftsLoading : false,
+  );
+  const listLoadingLabel = $derived(
+    folder === 'sent' ? 'Loading sent messages…' : 'Loading drafts…',
+  );
+  const listSummary = $derived.by(() => {
+    if (folder === 'sent') {
+      return `Page ${sentPage} of ${sentTotalPages} · ${sentTotal} total`;
+    }
+    if (folder === 'drafts') {
+      return `Page ${draftPage} of ${draftTotalPages} · ${draftTotal} total`;
+    }
+    return undefined;
+  });
+  const listEmptyDescription = $derived.by(() => {
+    const hasQuery = query.trim().length > 0;
+    if (folder === 'inbox') {
+      if (hasQuery) return 'No messages match this search.';
+      if (filter === 'unread') return 'No unread messages.';
+      return 'The SIM inbox is empty.';
+    }
+    if (folder === 'sent') {
+      if (sentError) return 'Sent messages could not be loaded.';
+      if (hasQuery) return 'No sent conversations match this search.';
+      return 'The router outbox is empty.';
+    }
+    if (draftsError) return 'Drafts could not be loaded.';
+    if (hasQuery) return 'No draft conversations match this search.';
+    return 'No saved drafts on the router.';
+  });
+
+  const activeInbox = $derived(
+    selectedKey
+      ? (inboxConversations.find((conversation) => conversation.key === selectedKey) ?? null)
+      : null,
+  );
+  const activeSent = $derived(
+    selectedKey
+      ? (sentConversations.find((conversation) => conversation.key === selectedKey) ?? null)
+      : null,
+  );
+  const activeDraft = $derived(
+    selectedKey
+      ? (draftConversations.find((conversation) => conversation.key === selectedKey) ?? null)
+      : null,
+  );
+
+  let previousFolder: Folder = untrack(() => folder);
+  let previousSentPage = untrack(() => sentPage);
+  let previousDraftPage = untrack(() => draftPage);
+
+  $effect(() => {
+    const folderChanged = folder !== previousFolder;
+    const pageChanged = sentPage !== previousSentPage || draftPage !== previousDraftPage;
+    if (!folderChanged && !pageChanged) return;
+    previousFolder = folder;
+    previousSentPage = sentPage;
+    previousDraftPage = draftPage;
+    selectedKey = null;
+    mobileView = 'list';
+    if (folderChanged) {
+      query = '';
+      filter = 'all';
+    }
+  });
+
+  $effect(() => {
+    if (selectedKey === null) return;
+    const exists =
+      folder === 'inbox'
+        ? activeInbox !== null
+        : folder === 'sent'
+          ? activeSent !== null
+          : activeDraft !== null;
+    if (exists) return;
+    const gone = selectedKey;
+    selectedKey = null;
+    if (phone === gone) phone = '';
+    if (mobileView === 'thread') mobileView = 'list';
   });
 
   useActionToast(() => form as ActionData | null);
@@ -273,13 +387,14 @@
     const action = form as ActionData | null;
     if (!action || action === handledForm) return;
     handledForm = action;
-    if (action.ussd) ussdResponse = action.ussd;
-    if (
-      action.success &&
-      (action.action === 'send' || action.action === 'saveDraft')
-    ) {
+    if (action.ussd) {
+      ussdResponse = action.ussd;
+      utilitiesOpen = true;
+    }
+    if (action.action === 'ussd' && action.error) utilitiesOpen = true;
+    if (action.success && (action.action === 'send' || action.action === 'saveDraft')) {
       draft = '';
-      phone = '';
+      phone = selectedKey ?? '';
       editingDraft = null;
     }
     if (
@@ -289,7 +404,7 @@
       editingDraft?.id === action.draftId
     ) {
       draft = '';
-      phone = '';
+      phone = selectedKey ?? '';
       editingDraft = null;
     }
   });
@@ -308,10 +423,40 @@
     return queryString ? `/sms?${queryString}` : '/sms';
   }
 
+  function currentPageHref(targetPage: number): string {
+    return folder === 'sent'
+      ? folderHref('sent', { sentPage: targetPage })
+      : folderHref('drafts', { draftPage: targetPage });
+  }
+
+  function selectConversation(key: string) {
+    if (editingDraft && conversationKey(editingDraft.to) !== key) {
+      editingDraft = null;
+      draft = '';
+    }
+    selectedKey = key;
+    phone = key;
+    mobileView = 'thread';
+  }
+
+  function startNewMessage() {
+    selectedKey = null;
+    editingDraft = null;
+    phone = '';
+    draft = '';
+    mobileView = 'thread';
+  }
+
+  function backToList() {
+    mobileView = 'list';
+  }
+
   function editDraft(item: DraftSms) {
     editingDraft = item;
     phone = item.to;
     draft = item.content;
+    selectedKey = conversationKey(item.to);
+    mobileView = 'thread';
     if (typeof document !== 'undefined') {
       document.getElementById('sms-composer-message')?.focus();
     }
@@ -319,15 +464,9 @@
 
   function cancelDraftEdit() {
     editingDraft = null;
-    phone = '';
+    phone = selectedKey ?? '';
     draft = '';
   }
-
-  const pagerButton =
-    'inline-flex items-center gap-1 rounded-[0.55rem] border border-border bg-surface-soft/55 px-2.5 py-1.5 text-[0.74rem] text-muted transition hover:border-brand/35 hover:text-fg';
-  const chipClass =
-    'rounded-full border border-border bg-surface-soft/70 px-2.5 py-1.5 text-[0.72rem] text-muted transition hover:border-brand/35 hover:text-brand';
-  const templates = ['On my way', 'Call me when you can', 'Thank you!'];
 </script>
 
 <svelte:head>
@@ -359,481 +498,149 @@
     </Banner>
   {/if}
 
-  <div class="grid grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] items-start gap-4 max-[1000px]:grid-cols-1">
-    <GlassPanel padding="lg">
-      <PanelHeader
-        eyebrow="Mailbox"
-        title={folder === 'inbox' ? 'Received messages' : folder === 'sent' ? 'Sent messages' : 'Drafts'}
+  <GlassPanel padding="none">
+    <div
+      class="grid h-[min(74dvh,720px)] min-h-[460px] grid-cols-[minmax(260px,340px)_minmax(0,1fr)] max-[900px]:h-[min(78dvh,680px)] max-[900px]:min-h-[520px] max-[900px]:grid-cols-1"
+    >
+      <aside
+        class={cn(
+          'flex min-h-0 min-w-0 flex-col border-r border-border max-[900px]:border-r-0',
+          mobileView === 'thread' && 'max-[900px]:hidden',
+        )}
       >
-        {#snippet actions()}
-          {#if folder === 'inbox'}
-            <Badge tone={unread > 0 ? 'warn' : 'neutral'} dot>{unread} unread</Badge>
-          {:else if folder === 'sent'}
-            <Badge tone="neutral">{sentTotal} sent</Badge>
-          {:else}
-            <Badge tone="neutral">{draftTotal} drafts</Badge>
-          {/if}
-        {/snippet}
-      </PanelHeader>
+        <SmsConversationList
+          bind:query
+          bind:filter
+          {folder}
+          conversations={listItems}
+          {selectedKey}
+          {unread}
+          {sentTotal}
+          {draftTotal}
+          hrefs={{
+            inbox: folderHref('inbox'),
+            sent: folderHref('sent'),
+            drafts: folderHref('drafts'),
+          }}
+          onselect={selectConversation}
+          oncompose={startNewMessage}
+          loading={listLoading}
+          loadingLabel={listLoadingLabel}
+          error={listError}
+          summary={listSummary}
+          emptyDescription={listEmptyDescription}
+          page={folder === 'sent' ? sentPage : folder === 'drafts' ? draftPage : 1}
+          totalPages={folder === 'sent' ? sentTotalPages : folder === 'drafts' ? draftTotalPages : 1}
+          pageHref={currentPageHref}
+          pageLabel={folder === 'sent' ? 'Sent messages pages' : 'Draft pages'}
+        />
+      </aside>
 
-      <nav
-        class="mb-3.5 flex gap-[0.2rem] rounded-[0.7rem] border border-border bg-surface-soft/70 p-[0.2rem]"
-        aria-label="SMS folders"
+      <section
+        class={cn(
+          'flex min-h-0 min-w-0 flex-col',
+          mobileView === 'list' && 'max-[900px]:hidden',
+        )}
       >
-        <a
-          class={cn(
-            'inline-flex flex-1 items-center justify-center gap-[0.35rem] rounded-[0.5rem] px-2.5 py-1.5 text-[0.78rem] font-semibold text-dim transition hover:text-fg',
-            folder === 'inbox' && 'bg-brand/12 text-fg',
-          )}
-          href={folderHref('inbox')}
-          aria-current={folder === 'inbox' ? 'page' : undefined}
-        >
-          <Inbox size={14} /> Inbox
-        </a>
-        <a
-          class={cn(
-            'inline-flex flex-1 items-center justify-center gap-[0.35rem] rounded-[0.5rem] px-2.5 py-1.5 text-[0.78rem] font-semibold text-dim transition hover:text-fg',
-            folder === 'sent' && 'bg-brand/12 text-fg',
-          )}
-          href={folderHref('sent')}
-          aria-current={folder === 'sent' ? 'page' : undefined}
-        >
-          <Send size={14} /> Sent
-        </a>
-        <a
-          class={cn(
-            'inline-flex flex-1 items-center justify-center gap-[0.35rem] rounded-[0.5rem] px-2.5 py-1.5 text-[0.78rem] font-semibold text-dim transition hover:text-fg',
-            folder === 'drafts' && 'bg-brand/12 text-fg',
-          )}
-          href={folderHref('drafts')}
-          aria-current={folder === 'drafts' ? 'page' : undefined}
-        >
-          <FileText size={14} /> Drafts
-        </a>
-      </nav>
-
-      {#if folder === 'inbox'}
-        <div class="mb-3.5 flex flex-wrap items-center justify-between gap-3 max-[640px]:flex-col max-[640px]:items-stretch">
-          <SearchInput bind:value={query} placeholder="Search sender or content" ariaLabel="Search messages" />
-
-          <SegmentedControl
-            value={filter}
-            onchange={(value) => (filter = value as Filter)}
-            ariaLabel="Filter messages"
-            class="max-sm:grid max-sm:w-full max-sm:grid-cols-2"
-            items={[
-              { value: 'all', label: 'All' },
-              { value: 'unread', label: 'Unread' },
-            ]}
-          />
-        </div>
-
-        {#if filtered.length === 0}
-          <EmptyState
-            description={query
-              ? 'No messages match this search.'
-              : filter === 'unread'
-                ? 'No unread messages.'
-                : 'The SIM inbox is empty.'}
-          >
-            {#snippet icon()}<Inbox size={28} />{/snippet}
-          </EmptyState>
-        {:else}
-          <div class="grid gap-[0.6rem]">
-            {#each filtered as message (message.id)}
-              <article
-                class={cn(
-                  'rounded-[0.9rem] border border-l-[3px] border-border bg-surface-soft/55 p-3.5',
-                  message.unread && 'border-l-brand bg-brand/5',
-                )}
-              >
-                <div class="flex items-start justify-between gap-3">
-                  <div class="flex min-w-0 items-center gap-[0.55rem]">
-                    <span
-                      class="grid size-[30px] flex-none place-items-center rounded-[0.6rem] border border-border bg-surface text-muted"
-                    >
-                      {#if /^\+?\d/.test(message.from)}
-                        <Phone size={15} />
-                      {:else}
-                        <User size={15} />
-                      {/if}
-                    </span>
-                    <div class="grid min-w-0">
-                      <strong class="truncate text-[0.88rem]" title={message.from}>{message.from}</strong>
-                      <span class="text-[0.7rem] text-dim" title={formatDateTime(message.receivedAt)}>
-                        <RelativeTime iso={message.receivedAt} /> · {formatDateTime(message.receivedAt)}
-                      </span>
-                    </div>
-                  </div>
-                  {#if message.unread}<Badge tone="accent" dot>Unread</Badge>{/if}
-                </div>
-
-                <p class="mt-[0.55rem] mb-[0.65rem] whitespace-pre-wrap text-[0.88rem] text-muted">
-                  {message.content}
-                </p>
-
-                <div class="flex flex-wrap gap-[0.4rem]">
-                  {#if message.unread}
-                    <form method="POST" action="?/markRead" {@attach enhanceAction}>
-                      <input type="hidden" name="id" value={message.id} />
-                      <input type="hidden" name="page" value={message.page ?? ''} />
-                      <input type="hidden" name="stack" value={message.stack ?? ''} />
-                      <Button variant="ghost" size="sm" type="submit" ariaLabel="Mark as read">
-                        <CheckCheck size={14} /> Read
-                      </Button>
-                    </form>
-                  {/if}
-                  <form method="POST" action="?/delete" {@attach enhanceAction}>
-                    <input type="hidden" name="id" value={message.id} />
-                    <input type="hidden" name="page" value={message.page ?? ''} />
-                    <input type="hidden" name="stack" value={message.stack ?? ''} />
-                    <Button variant="ghost" size="sm" type="submit" ariaLabel="Delete message">
-                      <Trash2 size={14} /> Delete
-                    </Button>
-                  </form>
-                </div>
-              </article>
-            {/each}
-          </div>
-        {/if}
-      {:else if folder === 'sent'}
-        <div class="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-          <span class="text-[0.76rem] text-dim">
-            Page {sentPage} of {sentTotalPages} · {sentTotal} total
-          </span>
-        </div>
-
-        {#if sentError}
-          <Banner tone="danger">
-            <strong>{sentError.message}</strong>
-            {#if sentError.hint}<span class="text-dim">{sentError.hint}</span>{/if}
-          </Banner>
-        {/if}
-
-        {#if sentLoading}
-          <EmptyState description="Loading sent messages…">
-            {#snippet icon()}<Send size={28} />{/snippet}
-          </EmptyState>
-        {:else if sentItems.length === 0}
-          <EmptyState
-            description={sentError ? 'Sent messages could not be loaded.' : 'The router outbox is empty.'}
-          >
-            {#snippet icon()}<Send size={28} />{/snippet}
-          </EmptyState>
-        {:else}
-          <div class="grid gap-[0.6rem]">
-            {#each sentItems as item, index (`${item.page}-${item.stack ?? item.id}-${index}`)}
-              <article class="rounded-[0.9rem] border border-l-[3px] border-border border-l-brand/55 bg-surface-soft/55 p-3.5">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="flex min-w-0 items-center gap-[0.55rem]">
-                    <span
-                      class="grid size-[30px] flex-none place-items-center rounded-[0.6rem] border border-border bg-surface text-muted"
-                    >
-                      <Send size={15} />
-                    </span>
-                    <div class="grid min-w-0">
-                      <strong class="truncate text-[0.88rem]" title={item.to}>To {item.to}</strong>
-                      <span class="text-[0.7rem] text-dim" title={item.sentAt ? formatDateTime(item.sentAt) : undefined}>
-                        {#if item.sentAt}
-                          <RelativeTime iso={item.sentAt} /> · {formatDateTime(item.sentAt)}
-                        {:else}
-                          Sent time unavailable
-                        {/if}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <p class="mt-[0.55rem] mb-[0.65rem] whitespace-pre-wrap text-[0.88rem] text-muted">
-                  {item.content}
-                </p>
-
-                <div class="flex flex-wrap gap-[0.4rem]">
-                  <form method="POST" action="?/deleteSent" {@attach enhanceAction}>
-                    <input type="hidden" name="id" value={item.id} />
-                    <input type="hidden" name="page" value={item.page} />
-                    <input type="hidden" name="stack" value={item.stack ?? ''} />
-                    <Button variant="ghost" size="sm" type="submit" ariaLabel="Delete sent message">
-                      <Trash2 size={14} /> Delete
-                    </Button>
-                  </form>
-                </div>
-              </article>
-            {/each}
-          </div>
-
-          {#if sentTotalPages > 1}
-            <nav
-              class="mt-3.5 flex items-center justify-between gap-2.5 border-t border-border pt-3"
-              aria-label="Sent messages pages"
-            >
-              {#if sentPage > 1}
-                <a class={pagerButton} href={folderHref('sent', { sentPage: sentPage - 1 })} rel="prev">
-                  <ChevronLeft size={14} /> Previous
-                </a>
-              {:else}
-                <span class={cn(pagerButton, 'pointer-events-none opacity-40')}><ChevronLeft size={14} /> Previous</span>
-              {/if}
-              <span class="text-center text-[0.72rem] text-dim">Page {sentPage} of {sentTotalPages}</span>
-              {#if sentPage < sentTotalPages}
-                <a class={pagerButton} href={folderHref('sent', { sentPage: sentPage + 1 })} rel="next">
-                  Next <ChevronRight size={14} />
-                </a>
-              {:else}
-                <span class={cn(pagerButton, 'pointer-events-none opacity-40')}>Next <ChevronRight size={14} /></span>
-              {/if}
-            </nav>
-          {/if}
-        {/if}
-      {:else}
-        <div class="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-          <span class="text-[0.76rem] text-dim">
-            Page {draftPage} of {draftTotalPages} · {draftTotal} total
-          </span>
-        </div>
-
-        {#if draftsError}
-          <Banner tone="danger">
-            <strong>{draftsError.message}</strong>
-            {#if draftsError.hint}<span class="text-dim">{draftsError.hint}</span>{/if}
-          </Banner>
-        {/if}
-
-        {#if draftsLoading}
-          <EmptyState description="Loading drafts…">
-            {#snippet icon()}<FileText size={28} />{/snippet}
-          </EmptyState>
-        {:else if draftItems.length === 0}
-          <EmptyState
-            description={draftsError ? 'Drafts could not be loaded.' : 'No saved drafts on the router.'}
-          >
-            {#snippet icon()}<FileText size={28} />{/snippet}
-          </EmptyState>
-        {:else}
-          <div class="grid gap-[0.6rem]">
-            {#each draftItems as item, index (`${item.page}-${item.stack ?? item.id}-${index}`)}
-              <article class="rounded-[0.9rem] border border-l-[3px] border-border border-l-accent/60 bg-surface-soft/55 p-3.5">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="flex min-w-0 items-center gap-[0.55rem]">
-                    <span
-                      class="grid size-[30px] flex-none place-items-center rounded-[0.6rem] border border-border bg-surface text-muted"
-                    >
-                      <FileText size={15} />
-                    </span>
-                    <div class="grid min-w-0">
-                      <strong class="truncate text-[0.88rem]" title={item.to}>To {item.to}</strong>
-                      <span class="text-[0.7rem] text-dim">Saved draft · page {item.page}</span>
-                    </div>
-                  </div>
-                  <Badge tone="neutral">Draft</Badge>
-                </div>
-
-                <p class="mt-[0.55rem] mb-[0.65rem] whitespace-pre-wrap text-[0.88rem] text-muted">
-                  {item.content}
-                </p>
-
-                <div class="flex flex-wrap gap-[0.4rem]">
-                  <Button variant="soft" size="sm" type="button" onclick={() => editDraft(item)}>
-                    <Pencil size={14} /> Edit
-                  </Button>
-                  <form method="POST" action="?/sendDraft" {@attach enhanceAction}>
-                    <input type="hidden" name="id" value={item.id} />
-                    <input type="hidden" name="page" value={item.page} />
-                    <input type="hidden" name="stack" value={item.stack ?? ''} />
-                    <input type="hidden" name="phone" value={item.to} />
-                    <input type="hidden" name="message" value={item.content} />
-                    <ConfirmButton
-                      variant="soft"
-                      size="sm"
-                      title="Send draft?"
-                      message={`Send this draft to ${item.to}?`}
-                      confirmLabel="Send"
-                      ariaLabel="Send draft"
-                    >
-                      <Send size={14} /> Send
-                    </ConfirmButton>
-                  </form>
-                  <form method="POST" action="?/deleteDraft" {@attach enhanceAction}>
-                    <input type="hidden" name="id" value={item.id} />
-                    <input type="hidden" name="page" value={item.page} />
-                    <input type="hidden" name="stack" value={item.stack ?? ''} />
-                    <ConfirmButton
-                      variant="ghost"
-                      size="sm"
-                      title="Delete draft?"
-                      message={`Delete draft to ${item.to}?`}
-                      confirmLabel="Delete"
-                      ariaLabel="Delete draft"
-                    >
-                      <Trash2 size={14} /> Delete
-                    </ConfirmButton>
-                  </form>
-                </div>
-              </article>
-            {/each}
-          </div>
-
-          {#if draftTotalPages > 1}
-            <nav
-              class="mt-3.5 flex items-center justify-between gap-2.5 border-t border-border pt-3"
-              aria-label="Draft pages"
-            >
-              {#if draftPage > 1}
-                <a
-                  class={pagerButton}
-                  href={folderHref('drafts', { draftPage: draftPage - 1 })}
-                  rel="prev"
-                >
-                  <ChevronLeft size={14} /> Previous
-                </a>
-              {:else}
-                <span class={cn(pagerButton, 'pointer-events-none opacity-40')}><ChevronLeft size={14} /> Previous</span>
-              {/if}
-              <span class="text-center text-[0.72rem] text-dim">Page {draftPage} of {draftTotalPages}</span>
-              {#if draftPage < draftTotalPages}
-                <a
-                  class={pagerButton}
-                  href={folderHref('drafts', { draftPage: draftPage + 1 })}
-                  rel="next"
-                >
-                  Next <ChevronRight size={14} />
-                </a>
-              {:else}
-                <span class={cn(pagerButton, 'pointer-events-none opacity-40')}>Next <ChevronRight size={14} /></span>
-              {/if}
-            </nav>
-          {/if}
-        {/if}
-      {/if}
-    </GlassPanel>
-
-    <div class="grid gap-4">
-      <GlassPanel padding="lg">
-        <PanelHeader
-          eyebrow="Compose"
-          title={editingDraft ? 'Edit draft' : 'New message'}
-        >
-          {#snippet actions()}
-            {#if editingDraft}
-              <Badge tone="accent" dot>Draft</Badge>
-            {/if}
-          {/snippet}
-        </PanelHeader>
-
-        <form method="POST" action="?/send" class="grid gap-3" {@attach enhanceSend}>
-          {#if editingDraft}
-            <div
-              class="flex items-center justify-between gap-3 rounded-[0.7rem] border border-brand/30 bg-brand/8 px-3 py-2.5"
-            >
-              <div class="grid min-w-0 gap-[0.15rem]">
-                <strong class="text-[0.78rem]">Editing saved draft</strong>
-                <span class="text-[0.7rem] text-dim">To {editingDraft.to} · page {editingDraft.page}</span>
-              </div>
-              <button type="button" class={chipClass} onclick={cancelDraftEdit}>Cancel</button>
-            </div>
-            <input type="hidden" name="draftStack" value={editingDraft.stack ?? ''} />
-            <input type="hidden" name="draftId" value={editingDraft.id} />
-            <input type="hidden" name="draftPage" value={editingDraft.page} />
-          {/if}
-
-          <Field label="Phone number">
-            <Input
-              name="phone"
-              bind:value={phone}
-              placeholder="+351 912 345 678"
-              autocomplete="tel"
-              inputmode="tel"
-            />
-          </Field>
-
-          <Field label="Message">
-            <Textarea
-              id="sms-composer-message"
-              name="message"
-              bind:value={draft}
-              maxlength={480}
-              placeholder="Write a message..."
-            ></Textarea>
-          </Field>
-
-          <div class="flex items-center justify-between gap-3 text-[0.72rem] text-dim">
-            <span>{charCount} / 480 characters · {encodingLabel}</span>
-            <span>{segments} SMS segment{segments === 1 ? '' : 's'}</span>
-          </div>
-
-          <div class="flex flex-wrap gap-[0.35rem]">
-            {#each templates as template}
-              <button type="button" class={chipClass} onclick={() => (draft = template)}>
-                {template}
-              </button>
-            {/each}
-          </div>
-
-          <Button
-            variant="primary"
-            type="submit"
-            loading={sending}
-            disabled={!phone.trim() || !draft.trim()}
-          >
-            <Send size={16} /> Send message
-          </Button>
-
-          <button
-            type="submit"
-            class={cn(buttonVariants('soft'), 'w-full')}
-            formaction="?/saveDraft"
-            disabled={sending || !phone.trim() || !draft.trim()}
-          >
-            <FileText size={16} /> {editingDraft ? 'Save draft changes' : 'Save draft'}
-          </button>
-        </form>
-
-        <Note class="mt-3">
-          The router sends the message over its LTE modem. Current network and SIM state are on
-          <a class="text-brand underline underline-offset-2" href="/cellular">Cellular</a>. Saved drafts stay on the router until
-          edited, sent or deleted.
-        </Note>
-      </GlassPanel>
-
-      <GlassPanel padding="lg">
-        <PanelHeader eyebrow="Carrier" title="USSD console">
-          {#snippet actions()}
-            <Badge tone="warn">Experimental</Badge>
-          {/snippet}
-        </PanelHeader>
-
-        <form method="POST" action="?/ussd" class="grid gap-3" {@attach enhanceUssd}>
-          <Field label="USSD command">
-            <Input
-              class="font-mono"
-              name="command"
-              bind:value={command}
-              placeholder="*#100#"
-            />
-          </Field>
-
-          <Button variant="soft" type="submit" loading={ussdPending}>
-            <Signal size={16} /> Send USSD
-          </Button>
-        </form>
-
-        {#if ussdResponse}
-          <pre
-            class="mt-3.5 mb-0 overflow-auto whitespace-pre-wrap rounded-[0.8rem] border border-border bg-black/70 p-3.5 font-mono text-[0.8rem] text-brand"
-          >{ussdResponse}</pre>
-        {:else}
-          <Note class="mt-3">
-            USSD runs on the router's modem and can take up to 15 seconds. It may interrupt data
-            briefly.
-          </Note>
-        {/if}
-      </GlassPanel>
-
-      <SmsSettingsPanel
-        settings={smsSettings}
-        loading={settingsLoading}
-        error={settingsError}
-      />
+        <SmsThread
+          {folder}
+          title={selectedKey}
+          inboxMessages={folder === 'inbox' ? (activeInbox?.messages ?? []) : []}
+          sentItems={folder === 'sent' ? (activeSent?.items ?? []) : []}
+          draftItems={folder === 'drafts' ? (activeDraft?.items ?? []) : []}
+          unreadCount={folder === 'inbox' ? (activeInbox?.unreadCount ?? 0) : 0}
+          editingDraftId={folder === 'drafts' ? (editingDraft?.id ?? null) : null}
+          onback={backToList}
+          oncompose={startNewMessage}
+          oneditDraft={editDraft}
+        />
+        <SmsComposer
+          bind:phone
+          bind:draft
+          {editingDraft}
+          onCancelEdit={cancelDraftEdit}
+        />
+      </section>
     </div>
-  </div>
+  </GlassPanel>
+
+  <Note class="mt-3">
+    The router sends the message over its LTE modem. Current network and SIM state are on
+    <a class="text-brand underline underline-offset-2" href="/cellular">Cellular</a>. Saved drafts stay on the router until
+    edited, sent or deleted.
+  </Note>
+
+  <section class="mt-4" aria-label="Carrier tools">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="grid gap-0.5">
+        <span class="font-mono text-[0.68rem] font-bold uppercase tracking-[0.12em] text-brand">
+          Utilities
+        </span>
+        <h2 class="text-lg font-medium">USSD &amp; SMS settings</h2>
+        <p class="text-[0.78rem] text-dim">Carrier console and message center configuration.</p>
+      </div>
+      <button
+        type="button"
+        class={buttonVariants('soft', 'sm')}
+        aria-expanded={utilitiesOpen}
+        aria-controls="sms-carrier-tools"
+        onclick={() => (utilitiesOpen = !utilitiesOpen)}
+      >
+        <Settings size={14} />
+        {utilitiesOpen ? 'Hide carrier tools' : 'Show carrier tools'}
+        <ChevronDown
+          size={14}
+          class={cn('transition-transform', utilitiesOpen && 'rotate-180')}
+          aria-hidden="true"
+        />
+      </button>
+    </div>
+
+    {#if utilitiesOpen}
+      <div
+        id="sms-carrier-tools"
+        class="mt-3 grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1"
+      >
+        <GlassPanel padding="lg">
+          <PanelHeader eyebrow="Carrier" title="USSD console">
+            {#snippet actions()}
+              <Badge tone="warn">Experimental</Badge>
+            {/snippet}
+          </PanelHeader>
+
+          <form method="POST" action="?/ussd" class="grid gap-3" {@attach enhanceUssd}>
+            <Field label="USSD command">
+              <Input
+                class="font-mono"
+                name="command"
+                bind:value={command}
+                placeholder="*#100#"
+              />
+            </Field>
+
+            <Button variant="soft" type="submit" loading={ussdPending}>
+              <Signal size={16} /> Send USSD
+            </Button>
+          </form>
+
+          {#if ussdResponse}
+            <pre
+              class="mt-3.5 mb-0 overflow-auto whitespace-pre-wrap rounded-[0.8rem] border border-border bg-black/70 p-3.5 font-mono text-[0.8rem] text-brand"
+            >{ussdResponse}</pre>
+          {:else}
+            <Note class="mt-3">
+              USSD runs on the router's modem and can take up to 15 seconds. It may interrupt data
+              briefly.
+            </Note>
+          {/if}
+        </GlassPanel>
+
+        <SmsSettingsPanel
+          settings={smsSettings}
+          loading={settingsLoading}
+          error={settingsError}
+        />
+      </div>
+    {/if}
+  </section>
 {/if}

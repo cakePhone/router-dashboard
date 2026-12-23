@@ -1,6 +1,10 @@
 import { fail } from '@sveltejs/kit';
 import { REALTIME_TOPICS } from '../../lib/realtime/protocol';
 import { defer } from '../../lib/server/defer';
+import {
+	loadAclState,
+	setDeviceBlocked as applyDeviceBlocking,
+} from '../../lib/server/features/firewall-extra';
 import { lookupVendor } from '../../lib/server/oui';
 import { publishState } from '../../lib/server/realtime/hub';
 import { getRouterClient } from '../../lib/server/router/client';
@@ -18,6 +22,7 @@ import type {
 } from '../../lib/types';
 import type { Actions } from './$types';
 import { formString } from '../../lib/server/form';
+import { FIREWALL_TOPICS } from '../firewall/topics';
 
 function buildDevices(
 	snapshot: RouterSnapshot | null,
@@ -79,11 +84,13 @@ export const load = () => {
 		const snapshotPromise = client.getSnapshotSafe();
 		const metadataPromise = defer(() => getTelemetryStore().getDeviceMetadata());
 		const presenceMapPromise = defer(() => getTelemetryStore().getDevicePresenceMap(20));
+		const aclPromise = loadAclState();
 
-		const [snapshotResult, metadata, presenceMap] = await Promise.all([
+		const [snapshotResult, metadata, presenceMap, acl] = await Promise.all([
 			snapshotPromise,
 			metadataPromise,
 			presenceMapPromise,
+			aclPromise,
 		]);
 
 		const snapshot = snapshotResult.ok ? snapshotResult.data : null;
@@ -107,6 +114,7 @@ export const load = () => {
 			mode,
 			devices,
 			warnings,
+			acl,
 		};
 	})();
 
@@ -155,6 +163,35 @@ export const actions: Actions = {
 			return { success: `Device updated: ${label}`, action: 'updateDevice' };
 		} catch (error) {
 			return fail(500, { error: toApiError(error), action: 'updateDevice' });
+		}
+	},
+
+	setDeviceBlocked: async ({ request }) => {
+		const form = await request.formData();
+		const mac = normalizeMac(formString(form, 'mac'));
+		const name = formString(form, 'name');
+		const blocked = formString(form, 'blocked') === '1';
+
+		if (!isValidMac(mac)) {
+			const invalidMac: ApiError = {
+				code: 'invalid',
+				message: 'Invalid MAC address.',
+				hint: 'Use a MAC address like AA:BB:CC:DD:EE:FF.',
+			};
+			return fail(400, { error: invalidMac, action: 'setDeviceBlocked' });
+		}
+
+		try {
+			await applyDeviceBlocking({ mac, blocked, name: name || undefined });
+			const acl = await loadAclState();
+			publishState(FIREWALL_TOPICS.acl, acl);
+			const label = name || mac;
+			return {
+				success: blocked ? `Device blocked: ${label}` : `Device unblocked: ${label}`,
+				action: 'setDeviceBlocked',
+			};
+		} catch (error) {
+			return fail(400, { error: toApiError(error), action: 'setDeviceBlocked' });
 		}
 	},
 };

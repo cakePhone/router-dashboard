@@ -198,7 +198,7 @@
   <PageFootnote>
     SSID, password, channel and hidden SSID editing are available in
     <a href="/settings">Settings</a>. Encryption, width and wireless mode remain read-only where
-    reported. Full feature availability is on <a href="/capabilities">Capabilities</a>.
+    reported.
   </PageFootnote>
 {:else}
   <PageLoading label="Loading Wi-Fi…" panels={2} />

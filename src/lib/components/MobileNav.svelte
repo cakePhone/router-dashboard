@@ -18,7 +18,7 @@
 </script>
 
 <nav
-  class="glass glass-strong fixed inset-x-3 bottom-3 z-30 hidden snap-x snap-proximity gap-0.5 overflow-x-auto overscroll-x-contain scroll-px-1 rounded-lg p-1 max-[980px]:flex [mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1rem),transparent)] [-webkit-mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1rem),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+  class="glass glass-strong fixed inset-x-3 bottom-3 z-30 hidden snap-x snap-proximity gap-0.5 overflow-x-auto overscroll-x-contain scroll-px-4 rounded-lg px-4 py-1 max-[980px]:flex [mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1rem),transparent)] [-webkit-mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1rem),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
   aria-label="Main"
   bind:this={nav}
 >
@@ -26,7 +26,7 @@
     <a
       href={item.href}
       class={cn(
-        'relative grid flex-none snap-center justify-items-center gap-0.5 rounded-md px-2 py-1.5 text-center font-mono text-[0.5625rem] uppercase tracking-[0.03em] text-dim transition',
+        'relative grid min-w-12 flex-none snap-center justify-items-center gap-0.5 rounded-md px-2 py-1.5 text-center font-mono text-[0.5625rem] uppercase tracking-[0.03em] text-dim transition',
         isActivePath(page.url.pathname, item.href) &&
           'bg-white/6 text-fg before:absolute before:top-0.5 before:left-1/2 before:size-[3px] before:-translate-x-1/2 before:rounded-full before:bg-brand',
       )}

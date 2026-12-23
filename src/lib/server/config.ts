@@ -111,7 +111,7 @@ export function getRouterConfig(): RouterConfig {
 		bindHost: readEnv('BIND_HOST') ?? '127.0.0.1',
 		port: numberEnv('PORT', 3000, 1, 65_535),
 		dataDir,
-		telemetryIntervalMs: numberEnv('TELEMETRY_INTERVAL_MS', 60_000, 15_000, 3_600_000),
+		telemetryIntervalMs: numberEnv('TELEMETRY_INTERVAL_MS', 15_000, 15_000, 3_600_000),
 		telemetryFlushMs: numberEnv('TELEMETRY_DB_FLUSH_MS', 60_000, 0, 3_600_000),
 	};
 }

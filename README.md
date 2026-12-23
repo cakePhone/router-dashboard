@@ -84,7 +84,7 @@ PORT=3000
 # ROUTER_SESSION_TTL_MS=120000
 # ROUTER_SNAPSHOT_TTL_MS=2500
 # DASHBOARD_DATA_DIR=./data
-# TELEMETRY_INTERVAL_MS=60000
+# TELEMETRY_INTERVAL_MS=15000
 # TELEMETRY_DB_FLUSH_MS=60000
 # UNSPLASH_ACCESS_KEY=your-unsplash-access-key
 # UNSPLASH_QUERY=abstract
@@ -97,7 +97,7 @@ characters and dotenv-style parsers truncate at the first inner quote.
 
 `DASHBOARD_DATA_DIR` holds saved settings, device aliases/groups, presence
 history, events, alerts and traffic history. `TELEMETRY_INTERVAL_MS` controls
-how often the router is sampled for history (minimum 15s, default 60s).
+how often the router is sampled for history (default 15s, minimum 15s).
 `TELEMETRY_DB_FLUSH_MS` controls how often saved history is written to disk
 (default 60s; set `0` to save after each change). Sampling starts on the first
 request.

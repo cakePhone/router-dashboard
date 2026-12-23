@@ -553,7 +553,8 @@ export class TelemetryStore {
 		this.now = options.now ?? (() => Date.now());
 		this.retentionDays = options.retentionDays ?? 7;
 		this.rollupRetentionDays = options.rollupRetentionDays ?? 365;
-		this.maxSamples = options.maxSamples ?? 10_080;
+		// Seven days of raw samples at the default 15s sampling interval.
+		this.maxSamples = options.maxSamples ?? 40_320;
 		this.maxEvents = options.maxEvents ?? 500;
 		this.maxPresence = options.maxPresence ?? 3000;
 		this.flushIntervalMs = Math.max(0, options.flushIntervalMs ?? 60_000);

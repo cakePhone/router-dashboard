@@ -72,7 +72,13 @@
 
   $effect(() => {
     if (!container) return;
-    const update = () => (measuredWidth = container?.clientWidth ?? 0);
+    let lastWidth = -1;
+    const update = () => {
+      const next = container?.clientWidth ?? 0;
+      if (next === lastWidth) return;
+      lastWidth = next;
+      measuredWidth = next;
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(container);
@@ -358,7 +364,7 @@
     {/if}
 
     <svg
-      class="h-auto w-full overflow-visible"
+      class="w-full overflow-visible" style="height: {chart.height}px"
       viewBox="0 0 {width} {chart.height}"
       preserveAspectRatio="xMidYMid meet"
       role="img"

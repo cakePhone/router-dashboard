@@ -20,7 +20,7 @@
   >
     <div class="absolute inset-0 bg-[radial-gradient(120%_100%_at_50%_0%,rgb(60_60_60/0.55),#000_68%)]"></div>
     <img
-      class="absolute inset-0 block size-full scale-[1.012] object-cover object-center [filter:saturate(0.72)_brightness(0.82)_contrast(1.05)_blur(1.25px)]"
+      class="absolute inset-0 block size-full scale-[1.012] object-cover object-center [filter:saturate(0.72)_brightness(0.82)_contrast(1.05)_blur(1.25px)] max-[980px]:scale-100 max-[980px]:[filter:none]"
       src={image.url}
       alt=""
       loading="eager"
@@ -29,10 +29,10 @@
       onerror={() => (failed = true)}
     />
     <div
-      class="absolute inset-0 bg-[linear-gradient(180deg,rgb(0_0_0/0.24),rgb(0_0_0/0.34)_55%,rgb(0_0_0/0.72))]"
+      class="absolute inset-0 bg-[linear-gradient(180deg,rgb(0_0_0/0.24),rgb(0_0_0/0.34)_55%,rgb(0_0_0/0.72))] max-[980px]:bg-[linear-gradient(180deg,rgb(0_0_0/0.3),rgb(0_0_0/0.4)_55%,rgb(0_0_0/0.76))]"
     ></div>
     <div
-      class="absolute inset-0 bg-[radial-gradient(circle,rgb(255_255_255/0.22)_1px,transparent_1.5px)] bg-[length:16px_16px] opacity-10 mix-blend-difference [mask-image:linear-gradient(180deg,black,transparent_85%)] [-webkit-mask-image:linear-gradient(180deg,black,transparent_85%)]"
+      class="absolute inset-0 bg-[radial-gradient(circle,rgb(255_255_255/0.22)_1px,transparent_1.5px)] bg-[length:16px_16px] opacity-10 mix-blend-difference [mask-image:linear-gradient(180deg,black,transparent_85%)] [-webkit-mask-image:linear-gradient(180deg,black,transparent_85%)] max-[980px]:hidden"
     ></div>
   </div>
   <div

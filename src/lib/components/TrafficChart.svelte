@@ -67,8 +67,24 @@
     anchor: 'start' | 'middle' | 'end';
   }
 
+  let compact = $state(false);
+
+  $effect(() => {
+    const media = window.matchMedia('(max-width: 640px)');
+    compact = media.matches;
+    const update = () => (compact = media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  });
+
   const WIDTH = 720;
-  const PAD = { top: 16, right: 18, bottom: 30, left: 58 };
+  const COMPACT_WIDTH = 380;
+  const width = $derived(compact ? COMPACT_WIDTH : WIDTH);
+  const pad = $derived(
+    compact
+      ? { top: 14, right: 12, bottom: 24, left: 54 }
+      : { top: 16, right: 18, bottom: 30, left: 58 },
+  );
   const Y_FRACTIONS = [0, 0.25, 0.5, 0.75, 1];
 
   const compactFormatter = new Intl.NumberFormat('en', {
@@ -167,9 +183,9 @@
 
   const chart = $derived.by(() => {
     const chartHeight = Math.max(140, height);
-    const innerW = WIDTH - PAD.left - PAD.right;
-    const innerH = Math.max(40, chartHeight - PAD.top - PAD.bottom);
-    const baseY = PAD.top + innerH;
+    const innerW = width - pad.left - pad.right;
+    const innerH = Math.max(40, chartHeight - pad.top - pad.bottom);
+    const baseY = pad.top + innerH;
     const count = rawPoints.length;
 
     let hasTime = false;
@@ -190,23 +206,23 @@
     const lineXs = rawPoints.map((point, index) => {
       if (hasTime && typeof point.t === 'number' && Number.isFinite(point.t)) {
         if (maxT > minT) {
-          return PAD.left + ((point.t - minT) / (maxT - minT)) * innerW;
+          return pad.left + ((point.t - minT) / (maxT - minT)) * innerW;
         }
-        return PAD.left + innerW / 2;
+        return pad.left + innerW / 2;
       }
-      if (count <= 1) return PAD.left + innerW / 2;
-      return PAD.left + (index / (count - 1)) * innerW;
+      if (count <= 1) return pad.left + innerW / 2;
+      return pad.left + (index / (count - 1)) * innerW;
     });
 
     const slot = innerW / Math.max(1, count);
     const barWidth = mode === 'bar' ? Math.max(1, Math.min(slot * 0.72, 34)) : 0;
-    const barCenters = rawPoints.map((_, index) => PAD.left + (index + 0.5) * slot);
+    const barCenters = rawPoints.map((_, index) => pad.left + (index + 0.5) * slot);
     const centers = mode === 'bar' ? barCenters : lineXs;
 
     const yTicks = Y_FRACTIONS.map((fraction) => {
       const value = yMax * fraction;
       return {
-        y: PAD.top + innerH * (1 - fraction),
+        y: pad.top + innerH * (1 - fraction),
         value,
         label: formatValue ? formatValue(value) : compactFormatter.format(value),
       };
@@ -218,7 +234,7 @@
             const value = valueOf(point, 'value') ?? 0;
             const barHeight = Math.max(0, (value / yMax) * innerH);
             return {
-              x: PAD.left + index * slot + (slot - barWidth) / 2,
+              x: pad.left + index * slot + (slot - barWidth) / 2,
               y: baseY - barHeight,
               width: barWidth,
               height: barHeight,
@@ -290,9 +306,9 @@
         mode === 'bar'
           ? center
           : anchor === 'start'
-            ? PAD.left
+            ? pad.left
             : anchor === 'end'
-              ? WIDTH - PAD.right
+              ? width - pad.right
               : center;
 
       return {
@@ -341,7 +357,7 @@
 
     <svg
       class="h-auto w-full overflow-visible"
-      viewBox="0 0 {WIDTH} {chart.height}"
+      viewBox="0 0 {width} {chart.height}"
       preserveAspectRatio="xMidYMid meet"
       role="img"
       aria-label={resolvedLabel}
@@ -351,14 +367,14 @@
       {#each chart.yTicks as tick}
         <line
           class="stroke-border [stroke-dasharray:2_4] [stroke-width:1]"
-          x1={PAD.left}
-          x2={WIDTH - PAD.right}
+          x1={pad.left}
+          x2={width - pad.right}
           y1={tick.y}
           y2={tick.y}
         />
         <text
           class="fill-dim font-mono text-[10px] tabular-nums"
-          x={PAD.left - 10}
+          x={pad.left - 10}
           y={tick.y + 3.5}
           text-anchor="end"
         >
@@ -368,8 +384,8 @@
 
       <line
         class="stroke-border-strong [stroke-width:1]"
-        x1={PAD.left}
-        x2={WIDTH - PAD.right}
+        x1={pad.left}
+        x2={width - pad.right}
         y1={chart.baseY}
         y2={chart.baseY}
       />

@@ -4,6 +4,7 @@
   import '../app.css';
   import favicon from '../lib/assets/favicon.svg';
   import Background from '../lib/components/Background.svelte';
+  import BackgroundCredit from '../lib/components/BackgroundCredit.svelte';
   import MobileNav from '../lib/components/MobileNav.svelte';
   import Sidebar from '../lib/components/Sidebar.svelte';
   import Toasts from '../lib/components/Toasts.svelte';
@@ -51,6 +52,15 @@
     <Topbar {section} mode={data.app.mode} />
     <main id="main" class="mx-auto w-full max-w-[1480px] flex-1 p-[clamp(1rem,2.4vw,2.25rem)]">
       {@render children()}
+      {#if data.background}
+        <p
+          class="mt-5 flex justify-center font-mono text-[0.62rem] tracking-[0.02em] text-dim min-[981px]:hidden"
+        >
+          <span class="rounded-md border border-border bg-black/35 px-2.5 py-1 backdrop-blur-sm">
+            <BackgroundCredit image={data.background} />
+          </span>
+        </p>
+      {/if}
     </main>
   </div>
   <MobileNav />

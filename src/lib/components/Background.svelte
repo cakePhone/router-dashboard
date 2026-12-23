@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { BackgroundImage } from '../types';
+  import BackgroundCredit from './BackgroundCredit.svelte';
 
   let { image }: { image: BackgroundImage | null } = $props();
   let failed = $state(false);
@@ -35,26 +36,9 @@
     ></div>
   </div>
   <div
-    class="fixed right-4 bottom-4 z-40 max-w-[min(90vw,28rem)] overflow-hidden text-ellipsis whitespace-nowrap rounded-md border border-border bg-[rgb(22_22_22/0.55)] px-2.5 py-1.5 font-mono text-[0.6875rem] tracking-[0.02em] text-muted backdrop-blur-[45px] backdrop-saturate-[1.4] max-[980px]:right-3 max-[980px]:bottom-[5.6rem] max-[980px]:max-w-[calc(100vw-1.5rem)]"
+    class="fixed right-4 bottom-4 z-40 hidden max-w-[min(90vw,28rem)] overflow-hidden text-ellipsis whitespace-nowrap rounded-md border border-border bg-[rgb(22_22_22/0.55)] px-2.5 py-1.5 font-mono text-[0.6875rem] tracking-[0.02em] text-muted backdrop-blur-[45px] backdrop-saturate-[1.4] min-[981px]:block"
   >
-    <span>
-      Photo by
-      <a
-        class="text-fg hover:text-accent hover:underline hover:underline-offset-2"
-        href={image.photographerUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        {image.photographer}
-      </a>
-      on
-      <a
-        class="text-fg hover:text-accent hover:underline hover:underline-offset-2"
-        href={image.unsplashUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-      >Unsplash</a>
-    </span>
+    <BackgroundCredit {image} />
   </div>
 {:else}
   <div

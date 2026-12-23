@@ -4,7 +4,7 @@ import { getTelemetryStore } from '../../../lib/server/telemetry/store';
 export const GET = async ({ url }: { url: URL }) => {
 	const store = getTelemetryStore();
 	const hoursRaw = Number(url.searchParams.get('hours') ?? '24');
-	const hours = Number.isFinite(hoursRaw) ? Math.min(24 * 365, Math.max(1, hoursRaw)) : 24;
+	const hours = Number.isFinite(hoursRaw) ? Math.min(7 * 24, Math.max(0.5, hoursRaw)) : 24;
 	const seriesOnly = url.searchParams.get('seriesOnly') === '1';
 
 	if (seriesOnly) {

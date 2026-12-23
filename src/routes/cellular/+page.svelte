@@ -112,11 +112,60 @@
     );
   });
 
-  $effect(() =>
-    liveStore.onTopic<SignalSample>(REALTIME_TOPICS.signalSample, (sample) => {
-      signalHistory = mergeSignalHistory(signalHistory, [sample]);
-    }),
-  );
+  let recentSignals = $state.raw<SignalSample[]>([]);
+  let recentRequest = 0;
+
+  $effect(() => {
+    const initial = data.recentSignals;
+    const request = ++recentRequest;
+    Promise.resolve(initial).then(
+      (samples) => {
+        if (request !== recentRequest) return;
+        recentSignals = mergeSignalHistory(recentSignals, samples).slice(-6);
+      },
+      () => {
+        // Keep any live samples if the initial recent list fails.
+      },
+    );
+  });
+
+  let pendingChartSample: SignalSample | null = null;
+  let chartTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function applyLiveChartSample(sample: SignalSample): void {
+    if (signalHistory.length === 0) {
+      signalHistory = [sample];
+      return;
+    }
+    const last = signalHistory[signalHistory.length - 1];
+    if (sample.t < last.t) return;
+    if (signalHistory.length < 12) {
+      signalHistory = [...signalHistory, sample];
+    } else {
+      signalHistory = [...signalHistory.slice(0, -1), sample];
+    }
+  }
+
+  $effect(() => {
+    const stop = liveStore.onTopic<SignalSample>(REALTIME_TOPICS.signalSample, (sample) => {
+      recentSignals = mergeSignalHistory(recentSignals, [sample]).slice(-6);
+      pendingChartSample = sample;
+      if (chartTimer !== null) return;
+      chartTimer = setTimeout(() => {
+        chartTimer = null;
+        const latest = pendingChartSample;
+        pendingChartSample = null;
+        if (latest) applyLiveChartSample(latest);
+      }, 5_000);
+    });
+    return () => {
+      stop();
+      if (chartTimer !== null) {
+        clearTimeout(chartTimer);
+        chartTimer = null;
+      }
+    };
+  });
 
   $effect(() => liveStore.onReconnect(() => { void refreshAll(); }));
 
@@ -161,7 +210,7 @@
   const sortedHistory = $derived(signalHistory);
   const rsrpSeries = $derived(buildSeries(sortedHistory.map((sample) => sample.rsrp)));
   const snrSeries = $derived(buildSeries(sortedHistory.map((sample) => sample.snr)));
-  const recentSamples = $derived(sortedHistory.slice(-6).reverse());
+  const recentSamples = $derived([...recentSignals].sort((a, b) => a.t - b.t).slice(-6).reverse());
 </script>
 
 <svelte:head>
@@ -263,7 +312,7 @@
               </Badge>
             {:else}
               <Badge tone="neutral">
-                {signalHistory.length} sample{signalHistory.length === 1 ? '' : 's'} · 24 h
+                {signalHistory.length} point{signalHistory.length === 1 ? '' : 's'} · 24 h
               </Badge>
             {/if}
           </div>
@@ -276,7 +325,7 @@
         <LoadError message="Could not load signal history." error={historyError} />
       {:else if signalHistory.length === 0}
         <EmptyState
-          description="No signal history yet. Samples are recorded at each poll interval to build the 24-hour RSRP and SINR series."
+          description="No signal history yet. Samples are recorded every second and aggregated to build the 24-hour RSRP and SINR series."
         >
           {#snippet icon()}<Activity size={20} />{/snippet}
         </EmptyState>
@@ -339,7 +388,7 @@
 
         <div class="mt-4 mb-2 flex items-center justify-between gap-2.5 text-[0.7rem] uppercase tracking-[0.06em]">
           <span>Recent samples</span>
-          <span class="font-mono normal-case tracking-normal text-dim">{recentSamples.length} of {sortedHistory.length}</span>
+          <span class="font-mono normal-case tracking-normal text-dim">{recentSamples.length} latest</span>
         </div>
         <div class="overflow-x-auto rounded-xl border border-border">
           <table class="w-full border-collapse text-[0.76rem]">

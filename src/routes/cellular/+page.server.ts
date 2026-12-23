@@ -30,6 +30,7 @@ export const load: PageServerLoad = () => {
 	return {
 		snapshot: client.getSnapshotSafe(),
 		signalHistory: defer(() => getTelemetryStore().getSignalHistory(24)),
+		recentSignals: defer(() => getTelemetryStore().getRecentSignalSamples(6)),
 		apn: getApnConfiguration(client),
 		network: getNetworkConfiguration(client),
 		cellLock: getCellLockConfiguration(client),

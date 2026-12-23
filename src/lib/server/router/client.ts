@@ -32,7 +32,7 @@ import {
 	type Act,
 	type ActResponse,
 } from './act';
-import { MercusysApi, type SmsOperationTarget } from './api';
+import { MercusysApi, type DeviceTrafficStat, type SmsOperationTarget } from './api';
 import { CapabilityGate } from './capability-gate';
 import {
 	aesDecrypt,
@@ -151,6 +151,8 @@ export class RouterClient {
 		servingCell?: ServingCell | null;
 		ethernetPorts?: number;
 	} | null = null;
+	private deviceStatsCache: { at: number; stats: DeviceTrafficStat[] } | null = null;
+	private smsCache: { at: number; messages: SmsMessage[] } | null = null;
 
 	constructor(
 		config: RouterConfig = getRouterConfig(),
@@ -470,21 +472,28 @@ export class RouterClient {
 	private async getStatus(): Promise<StatusBundle> {
 		const bundle = await this.api.getStatusBundle();
 		const devices = bundle.devices;
-
-		if (this.capabilities.canAttempt('deviceStats')) {
+		let stats: DeviceTrafficStat[] | null = null;
+		const now = Date.now();
+		if (this.deviceStatsCache && now - this.deviceStatsCache.at < 15_000) {
+			stats = this.deviceStatsCache.stats;
+		} else if (this.capabilities.canAttempt('deviceStats')) {
 			try {
-				const stats = await this.api.getDeviceTrafficStats();
-				const byMac = new Map(stats.map((stat) => [stat.mac, stat]));
-				for (const device of devices) {
-					const stat = byMac.get(normalizeMac(device.mac));
-					if (!stat) continue;
-					device.downSpeed = stat.rxSpeed;
-					device.upSpeed = stat.txSpeed;
-					device.trafficUsage = stat.totalBytes;
-				}
+				stats = await this.api.getDeviceTrafficStats();
+				this.deviceStatsCache = { at: Date.now(), stats };
 				this.capabilities.markSupported('deviceStats');
 			} catch {
 				this.capabilities.markUnsupported('deviceStats');
+			}
+		}
+
+		if (stats) {
+			const byMac = new Map(stats.map((stat) => [stat.mac, stat]));
+			for (const device of devices) {
+				const stat = byMac.get(normalizeMac(device.mac));
+				if (!stat) continue;
+				device.downSpeed = stat.rxSpeed;
+				device.upSpeed = stat.txSpeed;
+				device.trafficUsage = stat.totalBytes;
 			}
 		}
 
@@ -793,7 +802,7 @@ export class RouterClient {
 			});
 		}
 		this.session = null;
-		this.slowCache = null;
+		this.clearCaches();
 		this.authFailure = null;
 		this.invalidateSnapshot();
 	}
@@ -847,7 +856,7 @@ export class RouterClient {
 			const loginStatus = Number(record?.loginStatus ?? 0);
 			if (currentStatus === 6 || currentStatus === 10) {
 				this.session = null;
-				this.slowCache = null;
+				this.clearCaches();
 				this.invalidateSnapshot();
 				return;
 			}
@@ -992,7 +1001,7 @@ export class RouterClient {
 
 		await this.api.reboot();
 		this.session = null;
-		this.slowCache = null;
+		this.clearCaches();
 		this.invalidateSnapshot();
 	}
 
@@ -1005,12 +1014,18 @@ export class RouterClient {
 		}
 		this.session = null;
 		this.authFailure = null;
-		this.slowCache = null;
+		this.clearCaches();
 		this.invalidateSnapshot();
 	}
 
 	private invalidateSnapshot(): void {
 		this.snapshotCache = null;
+	}
+
+	private clearCaches(): void {
+		this.slowCache = null;
+		this.deviceStatsCache = null;
+		this.smsCache = null;
 	}
 
 	private async buildSnapshot(): Promise<RouterSnapshot> {
@@ -1023,7 +1038,17 @@ export class RouterClient {
 
 		const slowTtlMs = 60_000;
 		const useSlowCache = this.slowCache && Date.now() < this.slowCache.expiresAt;
-		const [lteResult, smsResult] = await Promise.allSettled([this.getLteStatus(), this.getSms()]);
+		const smsPromise: Promise<SmsMessage[]> = (() => {
+			const now = Date.now();
+			if (this.smsCache && now - this.smsCache.at < 30_000) {
+				return Promise.resolve(this.smsCache.messages);
+			}
+			return this.getSms().then((messages) => {
+				this.smsCache = { at: Date.now(), messages };
+				return messages;
+			});
+		})();
+		const [lteResult, smsResult] = await Promise.allSettled([this.getLteStatus(), smsPromise]);
 
 		let firmwareInfo = this.slowCache?.firmware;
 		let ipv6Info = this.slowCache?.ipv6;
@@ -1090,6 +1115,74 @@ export class RouterClient {
 			system: status.system,
 			warnings,
 		};
+	}
+
+	private applyCachedThroughput(lte: LteStatus): void {
+		if (!this.snapshotCache) return;
+		const cached = this.snapshotCache;
+		this.snapshotCache = {
+			// Keep the full-snapshot timestamp so cached context still expires
+			// on its normal TTL even when throughput updates every second.
+			at: cached.at,
+			snapshot: {
+				...cached.snapshot,
+				fetchedAt: new Date().toISOString(),
+				lte,
+			},
+		};
+	}
+
+	/** Lightweight single-act LTE status poll for 1s throughput samples. */
+	async getThroughputSafe(): Promise<Result<LteStatus>> {
+		try {
+			if (this.isMock()) {
+				const lte = getMockSnapshot(this.config.host).lte;
+				this.applyCachedThroughput(lte);
+				return { ok: true, data: lte };
+			}
+			this.assertLive();
+			const lte = await this.api.getLteStatus();
+			this.applyCachedThroughput(lte);
+			return { ok: true, data: lte };
+		} catch (error) {
+			return { ok: false, error: toApiError(error) };
+		}
+	}
+
+	/**
+	 * Telemetry sample using a lightweight LTE poll and the latest cached
+	 * snapshot context, avoiding a full multi-query snapshot every second.
+	 */
+	async getTelemetrySampleSafe(): Promise<Result<RouterSnapshot>> {
+		try {
+			if (this.isMock()) return { ok: true, data: getMockSnapshot(this.config.host) };
+			const throughput = await this.getThroughputSafe();
+			if (!throughput.ok) return { ok: false, error: throughput.error };
+			if (this.snapshotCache) return { ok: true, data: this.snapshotCache.snapshot };
+
+			// Record the first throughput sample without waiting for a slow full
+			// snapshot. The timestamp 0 makes the next regular snapshot refresh
+			// rebuild full context when a page or API asks for it.
+			const lte = throughput.data;
+			const snapshot: RouterSnapshot = {
+				mode: 'live',
+				fetchedAt: new Date().toISOString(),
+				routerHost: this.routerHost,
+				firmware: { hardwareVersion: '', model: 'Mercusys MB115-4G', softwareVersion: '' },
+				wan: { connected: lte.connected, ipv4: '', dns: [] },
+				lan: {},
+				lte,
+				devices: [],
+				wifi: [],
+				sms: { unread: lte.unreadSms ?? 0, latest: [] },
+				system: {},
+				warnings: ['Router details are still loading.'],
+			};
+			this.snapshotCache = { at: 0, snapshot };
+			return { ok: true, data: snapshot };
+		} catch (error) {
+			return { ok: false, error: toApiError(error) };
+		}
 	}
 
 	async getSnapshot(): Promise<RouterSnapshot> {

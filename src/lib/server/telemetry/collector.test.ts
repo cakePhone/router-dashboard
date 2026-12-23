@@ -51,7 +51,7 @@ describe('telemetry collector', () => {
 		const state = { lastOk: null as boolean | null, timer: null, started: false };
 		const okClient: TelemetryClient = {
 			mode: 'live',
-			getSnapshotSafe: async () => ({ ok: true, data: snapshot() }),
+			getTelemetrySampleSafe: async () => ({ ok: true, data: snapshot() }),
 		};
 
 		expect(await collectOnce(okClient, store, state)).toBe(true);
@@ -63,7 +63,7 @@ describe('telemetry collector', () => {
 		};
 		const failClient: TelemetryClient = {
 			mode: 'live',
-			getSnapshotSafe: async () => failResult,
+			getTelemetrySampleSafe: async () => failResult,
 		};
 		expect(await collectOnce(failClient, store, state)).toBe(false);
 		expect(await collectOnce(failClient, store, state)).toBe(false);

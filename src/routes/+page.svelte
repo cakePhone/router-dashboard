@@ -29,21 +29,12 @@
     formatPercent,
   } from '../lib/format';
   import { liveStore } from '../lib/live.svelte';
+  import { REALTIME_TOPICS } from '../lib/realtime/protocol';
+  import type { TrafficSample } from '../lib/types';
   import type { PageProps } from './$types';
   import { createSnapshotResource } from '../lib/snapshot-resource.svelte';
 
   let { data }: PageProps = $props();
-
-  function isNewerSnapshot(previous: string | null, incoming: string): boolean {
-    if (!previous) return true;
-    if (previous === incoming) return false;
-    const previousMs = Date.parse(previous);
-    const incomingMs = Date.parse(incoming);
-    if (Number.isFinite(previousMs) && Number.isFinite(incomingMs)) {
-      return incomingMs > previousMs;
-    }
-    return true;
-  }
 
   const snapshotSource = createSnapshotResource(() => data.snapshot);
   const dataError = $derived(snapshotSource.dataError);
@@ -53,7 +44,7 @@
     rx: initialSpeedSamples.map((sample) => sample.rxSpeedBps ?? 0),
     tx: initialSpeedSamples.map((sample) => sample.txSpeedBps ?? 0),
   });
-  let lastSpeedStamp: string | null = null;
+  let liveSample = $state<TrafficSample | null>(null);
 
   const snapshot = $derived(snapshotSource.snapshot);
   const currentError = $derived(liveStore.error ?? (liveStore.snapshot ? null : dataError));
@@ -88,17 +79,15 @@
   const cell = $derived(snapshot?.servingCell ?? null);
 
   $effect(() => {
-    const next = snapshot;
-    if (!next) return;
-    if (!isNewerSnapshot(lastSpeedStamp, next.fetchedAt)) return;
-    lastSpeedStamp = next.fetchedAt;
-    const rx = next.lte.rxSpeedBps ?? 0;
-    const tx = next.lte.txSpeedBps ?? 0;
-    const previous = untrack(() => speedHistory);
-    speedHistory = {
-      rx: [...previous.rx, rx].slice(-24),
-      tx: [...previous.tx, tx].slice(-24),
-    };
+    const stop = liveStore.onTopic<TrafficSample>(REALTIME_TOPICS.trafficSample, (sample) => {
+      liveSample = sample;
+      const previous = untrack(() => speedHistory);
+      speedHistory = {
+        rx: [...previous.rx, sample.rxSpeedBps ?? 0].slice(-24),
+        tx: [...previous.tx, sample.txSpeedBps ?? 0].slice(-24),
+      };
+    });
+    return stop;
   });
 </script>
 
@@ -265,7 +254,7 @@
                 <ArrowDown size={14} /><span>Down</span>
               </div>
               <strong class="justify-self-end font-mono text-[0.82rem] tabular-nums">
-                {formatBitrate(snapshot.lte.rxSpeedBps)}
+                {formatBitrate(liveSample?.rxSpeedBps ?? snapshot.lte.rxSpeedBps)}
               </strong>
               <div class="col-span-full">
                 <Sparkline
@@ -282,7 +271,7 @@
                 <ArrowUp size={14} /><span>Up</span>
               </div>
               <strong class="justify-self-end font-mono text-[0.82rem] tabular-nums">
-                {formatBitrate(snapshot.lte.txSpeedBps)}
+                {formatBitrate(liveSample?.txSpeedBps ?? snapshot.lte.txSpeedBps)}
               </strong>
               <div class="col-span-full">
                 <Sparkline

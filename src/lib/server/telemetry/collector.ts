@@ -5,7 +5,7 @@ import { getTelemetryStore, type TelemetryStore } from './store';
 
 export interface CollectorState {
 	lastOk: boolean | null;
-	timer: ReturnType<typeof setInterval> | null;
+	timer: ReturnType<typeof setTimeout> | null;
 	started: boolean;
 }
 
@@ -23,7 +23,7 @@ function getState(): CollectorState {
 
 export interface TelemetryClient {
 	mode: RouterClient['mode'];
-	getSnapshotSafe(): Promise<Result<RouterSnapshot>>;
+	getTelemetrySampleSafe(): Promise<Result<RouterSnapshot>>;
 }
 
 /**
@@ -36,7 +36,7 @@ export async function collectOnce(
 	state: CollectorState = getState(),
 ): Promise<boolean> {
 	try {
-		const result = await client.getSnapshotSafe();
+		const result = await client.getTelemetrySampleSafe();
 		if (result.ok) {
 			store.recordSnapshot(result.data);
 			if (state.lastOk === false) {
@@ -71,21 +71,34 @@ export async function collectOnce(
 
 export function startTelemetryCollector(): void {
 	const state = getState();
-	if (state.timer) return;
+	if (state.timer || state.started) return;
 
 	const config = getRouterConfig();
 	const client = getRouterClient();
 	const store = getTelemetryStore();
 	if (client.mode === 'mock') store.seedDemoHistory();
 
-	const tick = () => {
-		void collectOnce(client, store, state);
+	const schedule = (delayMs: number) => {
+		const timer = setTimeout(
+			() => {
+				void tick();
+			},
+			Math.max(0, delayMs),
+		);
+		timer.unref?.();
+		state.timer = timer;
 	};
 
-	state.timer = setInterval(tick, config.telemetryIntervalMs);
-	state.timer.unref?.();
+	const tick = async () => {
+		const startedAt = Date.now();
+		await collectOnce(client, store, state);
+		if (!state.started) return;
+		// Keep a steady cadence without skipping ticks on slight overruns.
+		schedule(config.telemetryIntervalMs - (Date.now() - startedAt));
+	};
+
 	state.started = true;
-	tick();
+	void tick();
 }
 
 export function ensureTelemetryCollector(): void {
@@ -96,7 +109,7 @@ export function ensureTelemetryCollector(): void {
 export function stopTelemetryCollector(): void {
 	const state = getState();
 	if (state.timer) {
-		clearInterval(state.timer);
+		clearTimeout(state.timer);
 		state.timer = null;
 	}
 	state.started = false;

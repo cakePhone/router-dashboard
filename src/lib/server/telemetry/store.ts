@@ -23,8 +23,6 @@ type DbRow = Record<string, unknown>;
 
 export interface TelemetryStoreOptions {
 	now?: () => number;
-	retentionDays?: number;
-	rollupRetentionDays?: number;
 	maxSamples?: number;
 	maxEvents?: number;
 	maxPresence?: number;
@@ -41,36 +39,45 @@ export type TelemetryStoreChange =
 	| { type: 'alerts' }
 	| { type: 'device'; metadata: DeviceMetadata };
 
-export interface HourlyRollup {
-	t: number;
-	samples: number;
-	avgRxSpeedBps: number | null;
-	maxRxSpeedBps: number | null;
-	avgTxSpeedBps: number | null;
-	maxTxSpeedBps: number | null;
-	avgSignalLevel: number | null;
-	avgRsrp: number | null;
-	avgRsrq: number | null;
-	avgSnr: number | null;
-	minSnr: number | null;
-	connectedPercent: number | null;
-	minDataUsedBytes: number | null;
-	maxDataUsedBytes: number | null;
-}
-
 export interface TrafficSeriesPoint {
 	t: number;
 	rx: number | null;
 	tx: number | null;
 }
 
+type RollupAggregate = {
+	samples: number;
+	avgRxBps: number | null;
+	maxRxBps: number | null;
+	avgTxBps: number | null;
+	maxTxBps: number | null;
+	avgSignalLevel: number | null;
+	avgRsrp: number | null;
+	avgRsrq: number | null;
+	avgSnr: number | null;
+	minSnr: number | null;
+	connectedPct: number | null;
+	minDataUsedBytes: number | null;
+	maxDataUsedBytes: number | null;
+};
+
 const DEFAULT_THRESHOLDS: TelemetryThresholds = {
 	dataLimitWarningPercent: 80,
 };
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
+const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
+const ROLLUP_30M_MS = 30 * MINUTE_MS;
+const ROLLUP_12H_MS = 12 * HOUR_MS;
+const ROLLUP_24H_MS = 24 * HOUR_MS;
+const RAW_RETENTION_MS = 30 * MINUTE_MS;
+const ROLLUP_30M_RETENTION_MS = 12 * HOUR_MS;
+const ROLLUP_12H_RETENTION_MS = 24 * HOUR_MS;
+const ROLLUP_24H_RETENTION_MS = 7 * DAY_MS;
+const PRUNE_INTERVAL_MS = 30_000;
+const MAX_SIGNAL_HISTORY_POINTS = 288;
 const ALERT_DEDUPE_MS = 6 * HOUR_MS;
 const MAX_PENDING_WRITES = 200;
 
@@ -117,84 +124,6 @@ const SAMPLE_COLUMNS = [
 ] as const;
 
 const SAMPLE_INSERT = `INSERT OR REPLACE INTO samples (${SAMPLE_COLUMNS.join(', ')}) VALUES (${SAMPLE_COLUMNS.map(() => '?').join(', ')})`;
-
-const SAMPLE_HOURLY_UPSERT = `
-INSERT INTO sample_hourly (
-	hour_ts, samples, avg_rx_bps, max_rx_bps, avg_tx_bps, max_tx_bps,
-	avg_signal_level, avg_rsrp, avg_rsrq, avg_snr, min_snr, connected_pct,
-	min_data_used_bytes, max_data_used_bytes, source
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(hour_ts) DO UPDATE SET
-	avg_rx_bps = CASE
-		WHEN sample_hourly.avg_rx_bps IS NULL THEN excluded.avg_rx_bps
-		WHEN excluded.avg_rx_bps IS NULL THEN sample_hourly.avg_rx_bps
-		ELSE (sample_hourly.avg_rx_bps * sample_hourly.samples + excluded.avg_rx_bps * excluded.samples)
-			/ (sample_hourly.samples + excluded.samples)
-	END,
-	max_rx_bps = CASE
-		WHEN excluded.max_rx_bps IS NULL THEN sample_hourly.max_rx_bps
-		WHEN sample_hourly.max_rx_bps IS NULL THEN excluded.max_rx_bps
-		ELSE MAX(sample_hourly.max_rx_bps, excluded.max_rx_bps)
-	END,
-	avg_tx_bps = CASE
-		WHEN sample_hourly.avg_tx_bps IS NULL THEN excluded.avg_tx_bps
-		WHEN excluded.avg_tx_bps IS NULL THEN sample_hourly.avg_tx_bps
-		ELSE (sample_hourly.avg_tx_bps * sample_hourly.samples + excluded.avg_tx_bps * excluded.samples)
-			/ (sample_hourly.samples + excluded.samples)
-	END,
-	max_tx_bps = CASE
-		WHEN excluded.max_tx_bps IS NULL THEN sample_hourly.max_tx_bps
-		WHEN sample_hourly.max_tx_bps IS NULL THEN excluded.max_tx_bps
-		ELSE MAX(sample_hourly.max_tx_bps, excluded.max_tx_bps)
-	END,
-	avg_signal_level = CASE
-		WHEN sample_hourly.avg_signal_level IS NULL THEN excluded.avg_signal_level
-		WHEN excluded.avg_signal_level IS NULL THEN sample_hourly.avg_signal_level
-		ELSE (sample_hourly.avg_signal_level * sample_hourly.samples + excluded.avg_signal_level * excluded.samples)
-			/ (sample_hourly.samples + excluded.samples)
-	END,
-	avg_rsrp = CASE
-		WHEN sample_hourly.avg_rsrp IS NULL THEN excluded.avg_rsrp
-		WHEN excluded.avg_rsrp IS NULL THEN sample_hourly.avg_rsrp
-		ELSE (sample_hourly.avg_rsrp * sample_hourly.samples + excluded.avg_rsrp * excluded.samples)
-			/ (sample_hourly.samples + excluded.samples)
-	END,
-	avg_rsrq = CASE
-		WHEN sample_hourly.avg_rsrq IS NULL THEN excluded.avg_rsrq
-		WHEN excluded.avg_rsrq IS NULL THEN sample_hourly.avg_rsrq
-		ELSE (sample_hourly.avg_rsrq * sample_hourly.samples + excluded.avg_rsrq * excluded.samples)
-			/ (sample_hourly.samples + excluded.samples)
-	END,
-	avg_snr = CASE
-		WHEN sample_hourly.avg_snr IS NULL THEN excluded.avg_snr
-		WHEN excluded.avg_snr IS NULL THEN sample_hourly.avg_snr
-		ELSE (sample_hourly.avg_snr * sample_hourly.samples + excluded.avg_snr * excluded.samples)
-			/ (sample_hourly.samples + excluded.samples)
-	END,
-	min_snr = CASE
-		WHEN excluded.min_snr IS NULL THEN sample_hourly.min_snr
-		WHEN sample_hourly.min_snr IS NULL THEN excluded.min_snr
-		ELSE MIN(sample_hourly.min_snr, excluded.min_snr)
-	END,
-	connected_pct = CASE
-		WHEN sample_hourly.connected_pct IS NULL THEN excluded.connected_pct
-		WHEN excluded.connected_pct IS NULL THEN sample_hourly.connected_pct
-		ELSE (sample_hourly.connected_pct * sample_hourly.samples + excluded.connected_pct * excluded.samples)
-			/ (sample_hourly.samples + excluded.samples)
-	END,
-	min_data_used_bytes = CASE
-		WHEN excluded.min_data_used_bytes IS NULL THEN sample_hourly.min_data_used_bytes
-		WHEN sample_hourly.min_data_used_bytes IS NULL THEN excluded.min_data_used_bytes
-		ELSE MIN(sample_hourly.min_data_used_bytes, excluded.min_data_used_bytes)
-	END,
-	max_data_used_bytes = CASE
-		WHEN excluded.max_data_used_bytes IS NULL THEN sample_hourly.max_data_used_bytes
-		WHEN sample_hourly.max_data_used_bytes IS NULL THEN excluded.max_data_used_bytes
-		ELSE MAX(sample_hourly.max_data_used_bytes, excluded.max_data_used_bytes)
-	END,
-	source = excluded.source,
-	samples = sample_hourly.samples + excluded.samples
-`;
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -244,8 +173,9 @@ CREATE TABLE IF NOT EXISTS samples (
 	source TEXT NOT NULL DEFAULT 'live'
 ) WITHOUT ROWID;
 
-CREATE TABLE IF NOT EXISTS sample_hourly (
-	hour_ts INTEGER PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS sample_rollups (
+	resolution_ms INTEGER NOT NULL,
+	bucket_ts INTEGER NOT NULL,
 	samples INTEGER NOT NULL,
 	avg_rx_bps REAL,
 	max_rx_bps REAL,
@@ -259,7 +189,8 @@ CREATE TABLE IF NOT EXISTS sample_hourly (
 	connected_pct REAL,
 	min_data_used_bytes INTEGER,
 	max_data_used_bytes INTEGER,
-	source TEXT NOT NULL DEFAULT 'rollup'
+	source TEXT NOT NULL DEFAULT 'rollup',
+	PRIMARY KEY (resolution_ms, bucket_ts)
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS events (
@@ -503,6 +434,44 @@ function downsamplePoints(points: TrafficSeriesPoint[], maxPoints: number): Traf
 	}));
 }
 
+function downsampleSignalPoints(points: SignalSample[], maxPoints: number): SignalSample[] {
+	if (points.length <= maxPoints) return points;
+	const sorted = [...points].sort((a, b) => a.t - b.t);
+	const bucketMs = Math.max(
+		1,
+		Math.ceil((sorted[sorted.length - 1].t - sorted[0].t) / Math.max(1, maxPoints)),
+	);
+	const buckets = new Map<
+		number,
+		{
+			rsrp: number[];
+			rsrq: number[];
+			snr: number[];
+			signalLevel: number[];
+		}
+	>();
+	for (const point of sorted) {
+		const key = Math.floor(point.t / bucketMs) * bucketMs;
+		const bucket = buckets.get(key) ?? { rsrp: [], rsrq: [], snr: [], signalLevel: [] };
+		if (point.rsrp !== null) bucket.rsrp.push(point.rsrp);
+		if (point.rsrq !== null) bucket.rsrq.push(point.rsrq);
+		if (point.snr !== null) bucket.snr.push(point.snr);
+		if (point.signalLevel !== null) bucket.signalLevel.push(point.signalLevel);
+		buckets.set(key, bucket);
+	}
+	const avg = (values: number[]): number | null =>
+		values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+	return Array.from(buckets.entries())
+		.sort(([a], [b]) => a - b)
+		.map(([t, bucket]) => ({
+			t,
+			rsrp: avg(bucket.rsrp),
+			rsrq: avg(bucket.rsrq),
+			snr: avg(bucket.snr),
+			signalLevel: avg(bucket.signalLevel),
+		}));
+}
+
 function sampleFromRow(row: DbRow): TrafficSample {
 	return {
 		t: Number(row.ts),
@@ -538,8 +507,6 @@ export class TelemetryStore {
 	readonly filePath: string;
 	private readonly db: Database;
 	private readonly now: () => number;
-	private readonly retentionDays: number;
-	private readonly rollupRetentionDays: number;
 	private readonly maxSamples: number;
 	private readonly maxEvents: number;
 	private readonly maxPresence: number;
@@ -562,10 +529,8 @@ export class TelemetryStore {
 	constructor(filePath: string, options: TelemetryStoreOptions = {}) {
 		this.filePath = filePath;
 		this.now = options.now ?? (() => Date.now());
-		this.retentionDays = options.retentionDays ?? 7;
-		this.rollupRetentionDays = options.rollupRetentionDays ?? 365;
-		// Seven days of raw samples at the default 15s sampling interval.
-		this.maxSamples = options.maxSamples ?? 40_320;
+		// Safety cap above the 30-minute raw window at 1s sampling.
+		this.maxSamples = options.maxSamples ?? 3_600;
 		this.maxEvents = options.maxEvents ?? 500;
 		this.maxPresence = options.maxPresence ?? 3000;
 		this.flushIntervalMs = Math.max(0, options.flushIntervalMs ?? 60_000);
@@ -672,6 +637,9 @@ export class TelemetryStore {
 				this.run(
 					"UPDATE events SET detail = 'Data-limit alert' WHERE detail = 'Telemetry threshold alert'",
 				);
+			}
+			if (version < 3) {
+				this.db.exec('DROP TABLE IF EXISTS sample_hourly;');
 			}
 			if (version < SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
 			this.migrateLegacyJson();
@@ -1444,13 +1412,102 @@ export class TelemetryStore {
 		}
 	}
 
-	private rollupSampleRange(
+	private rollupFromRow(row: DbRow): RollupAggregate {
+		return {
+			samples: Number(row.samples),
+			avgRxBps: toNullableNumber(row.avg_rx_bps),
+			maxRxBps: toNullableNumber(row.max_rx_bps),
+			avgTxBps: toNullableNumber(row.avg_tx_bps),
+			maxTxBps: toNullableNumber(row.max_tx_bps),
+			avgSignalLevel: toNullableNumber(row.avg_signal_level),
+			avgRsrp: toNullableNumber(row.avg_rsrp),
+			avgRsrq: toNullableNumber(row.avg_rsrq),
+			avgSnr: toNullableNumber(row.avg_snr),
+			minSnr: toNullableNumber(row.min_snr),
+			connectedPct: toNullableNumber(row.connected_pct),
+			minDataUsedBytes: toNullableNumber(row.min_data_used_bytes),
+			maxDataUsedBytes: toNullableNumber(row.max_data_used_bytes),
+		};
+	}
+
+	private mergeRollup(resolutionMs: number, bucketTs: number, next: RollupAggregate): void {
+		const existing = this.get<DbRow>(
+			'SELECT * FROM sample_rollups WHERE resolution_ms = ? AND bucket_ts = ?',
+			[resolutionMs, bucketTs],
+		);
+		if (!existing) {
+			this.run(
+				`INSERT INTO sample_rollups (
+					resolution_ms, bucket_ts, samples, avg_rx_bps, max_rx_bps, avg_tx_bps, max_tx_bps,
+					avg_signal_level, avg_rsrp, avg_rsrq, avg_snr, min_snr, connected_pct,
+					min_data_used_bytes, max_data_used_bytes, source
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				[
+					resolutionMs,
+					bucketTs,
+					next.samples,
+					next.avgRxBps,
+					next.maxRxBps,
+					next.avgTxBps,
+					next.maxTxBps,
+					next.avgSignalLevel,
+					next.avgRsrp,
+					next.avgRsrq,
+					next.avgSnr,
+					next.minSnr,
+					next.connectedPct,
+					next.minDataUsedBytes,
+					next.maxDataUsedBytes,
+					'rollup',
+				],
+			);
+			return;
+		}
+		const old = this.rollupFromRow(existing);
+		const oldSamples = old.samples;
+		const total = oldSamples + next.samples;
+		const avg = (a: number | null, b: number | null): number | null => {
+			if (a === null) return b;
+			if (b === null) return a;
+			return total > 0 ? (a * oldSamples + b * next.samples) / total : a;
+		};
+		const max = (a: number | null, b: number | null): number | null =>
+			a === null ? b : b === null ? a : Math.max(a, b);
+		const min = (a: number | null, b: number | null): number | null =>
+			a === null ? b : b === null ? a : Math.min(a, b);
+		this.run(
+			`UPDATE sample_rollups SET
+				samples = ?, avg_rx_bps = ?, max_rx_bps = ?, avg_tx_bps = ?, max_tx_bps = ?,
+				avg_signal_level = ?, avg_rsrp = ?, avg_rsrq = ?, avg_snr = ?, min_snr = ?,
+				connected_pct = ?, min_data_used_bytes = ?, max_data_used_bytes = ?
+			 WHERE resolution_ms = ? AND bucket_ts = ?`,
+			[
+				total,
+				avg(old.avgRxBps, next.avgRxBps),
+				max(old.maxRxBps, next.maxRxBps),
+				avg(old.avgTxBps, next.avgTxBps),
+				max(old.maxTxBps, next.maxTxBps),
+				avg(old.avgSignalLevel, next.avgSignalLevel),
+				avg(old.avgRsrp, next.avgRsrp),
+				avg(old.avgRsrq, next.avgRsrq),
+				avg(old.avgSnr, next.avgSnr),
+				min(old.minSnr, next.minSnr),
+				avg(old.connectedPct, next.connectedPct),
+				min(old.minDataUsedBytes, next.minDataUsedBytes),
+				max(old.maxDataUsedBytes, next.maxDataUsedBytes),
+				resolutionMs,
+				bucketTs,
+			],
+		);
+	}
+
+	private rollupRawRange(
 		whereSql: string,
 		params: SqlValue[],
-	): { rolledUpHours: number; deletedSamples: number } {
-		const oldSamples = this.all(
+	): { rolledUpBuckets: number; deletedSamples: number } {
+		const rows = this.all<DbRow>(
 			`SELECT
-				(ts / ${HOUR_MS}) * ${HOUR_MS} AS hour_ts,
+				(ts / ${ROLLUP_30M_MS}) * ${ROLLUP_30M_MS} AS bucket_ts,
 				COUNT(*) AS samples,
 				AVG(lte_rx_bps) AS avg_rx_bps,
 				MAX(lte_rx_bps) AS max_rx_bps,
@@ -1466,54 +1523,68 @@ export class TelemetryStore {
 				MAX(lte_data_used_bytes) AS max_data_used_bytes
 			FROM samples
 			WHERE ${whereSql}
-			GROUP BY hour_ts`,
+			GROUP BY bucket_ts`,
 			params,
 		);
-		for (const row of oldSamples) {
-			this.run(SAMPLE_HOURLY_UPSERT, [
-				Number(row.hour_ts),
-				Number(row.samples),
-				toNullableNumber(row.avg_rx_bps),
-				toNullableNumber(row.max_rx_bps),
-				toNullableNumber(row.avg_tx_bps),
-				toNullableNumber(row.max_tx_bps),
-				toNullableNumber(row.avg_signal_level),
-				toNullableNumber(row.avg_rsrp),
-				toNullableNumber(row.avg_rsrq),
-				toNullableNumber(row.avg_snr),
-				toNullableNumber(row.min_snr),
-				toNullableNumber(row.connected_pct),
-				toNullableNumber(row.min_data_used_bytes),
-				toNullableNumber(row.max_data_used_bytes),
-				'rollup',
-			]);
+		for (const row of rows) {
+			this.mergeRollup(ROLLUP_30M_MS, Number(row.bucket_ts), this.rollupFromRow(row));
 		}
 		const deleted = this.run(`DELETE FROM samples WHERE ${whereSql}`, params);
 		return {
-			rolledUpHours: oldSamples.length,
+			rolledUpBuckets: rows.length,
 			deletedSamples: deleted.changes ?? 0,
 		};
+	}
+
+	private rollupAggregateTier(
+		fromResolutionMs: number,
+		toResolutionMs: number,
+		whereSql: string,
+		params: SqlValue[],
+	): number {
+		const rows = this.all<DbRow>(
+			`SELECT
+				(bucket_ts / ${toResolutionMs}) * ${toResolutionMs} AS bucket_ts,
+				SUM(samples) AS samples,
+				SUM(avg_rx_bps * samples) / NULLIF(SUM(CASE WHEN avg_rx_bps IS NOT NULL THEN samples ELSE 0 END), 0) AS avg_rx_bps,
+				MAX(max_rx_bps) AS max_rx_bps,
+				SUM(avg_tx_bps * samples) / NULLIF(SUM(CASE WHEN avg_tx_bps IS NOT NULL THEN samples ELSE 0 END), 0) AS avg_tx_bps,
+				MAX(max_tx_bps) AS max_tx_bps,
+				SUM(avg_signal_level * samples) / NULLIF(SUM(CASE WHEN avg_signal_level IS NOT NULL THEN samples ELSE 0 END), 0) AS avg_signal_level,
+				SUM(avg_rsrp * samples) / NULLIF(SUM(CASE WHEN avg_rsrp IS NOT NULL THEN samples ELSE 0 END), 0) AS avg_rsrp,
+				SUM(avg_rsrq * samples) / NULLIF(SUM(CASE WHEN avg_rsrq IS NOT NULL THEN samples ELSE 0 END), 0) AS avg_rsrq,
+				SUM(avg_snr * samples) / NULLIF(SUM(CASE WHEN avg_snr IS NOT NULL THEN samples ELSE 0 END), 0) AS avg_snr,
+				MIN(min_snr) AS min_snr,
+				SUM(connected_pct * samples) / NULLIF(SUM(CASE WHEN connected_pct IS NOT NULL THEN samples ELSE 0 END), 0) AS connected_pct,
+				MIN(min_data_used_bytes) AS min_data_used_bytes,
+				MAX(max_data_used_bytes) AS max_data_used_bytes
+			FROM sample_rollups
+			WHERE resolution_ms = ? AND ${whereSql}
+			GROUP BY (bucket_ts / ${toResolutionMs}) * ${toResolutionMs}`,
+			[fromResolutionMs, ...params],
+		);
+		for (const row of rows) {
+			this.mergeRollup(toResolutionMs, Number(row.bucket_ts), this.rollupFromRow(row));
+		}
+		return rows.length;
 	}
 
 	private pruneInternal(
 		at: number,
 		force: boolean,
-	): { rolledUpHours: number; deletedSamples: number } {
-		if (!force && this.lastPruneAt !== null && at - this.lastPruneAt < HOUR_MS) {
-			return { rolledUpHours: 0, deletedSamples: 0 };
+	): { rolledUpBuckets: number; deletedSamples: number } {
+		if (!force && this.lastPruneAt !== null && at - this.lastPruneAt < PRUNE_INTERVAL_MS) {
+			return { rolledUpBuckets: 0, deletedSamples: 0 };
 		}
 		this.lastPruneAt = at;
 		this.setMeta('last_prune_at', String(at));
 
-		let rolledUpHours = 0;
+		let rolledUpBuckets = 0;
 		let deletedSamples = 0;
-		const cutoff = at - this.retentionDays * DAY_MS;
-		if (this.retentionDays > 0) {
-			const stats = this.rollupSampleRange('ts < ?', [cutoff]);
-			rolledUpHours += stats.rolledUpHours;
-			deletedSamples += stats.deletedSamples;
-			this.run('DELETE FROM device_samples WHERE ts < ?', [cutoff]);
-		}
+		const rawCutoff = at - RAW_RETENTION_MS;
+		const rawStats = this.rollupRawRange('ts < ?', [rawCutoff]);
+		rolledUpBuckets += rawStats.rolledUpBuckets;
+		deletedSamples += rawStats.deletedSamples;
 
 		const count = this.get<{ c: number }>('SELECT COUNT(*) AS c FROM samples');
 		const excess = Number(count?.c ?? 0) - this.maxSamples;
@@ -1523,24 +1594,42 @@ export class TelemetryStore {
 				[excess - 1],
 			);
 			if (boundary) {
-				const stats = this.rollupSampleRange('ts <= ?', [Number(boundary.ts)]);
-				rolledUpHours += stats.rolledUpHours;
+				const stats = this.rollupRawRange('ts <= ?', [Number(boundary.ts)]);
+				rolledUpBuckets += stats.rolledUpBuckets;
 				deletedSamples += stats.deletedSamples;
-			}
-			const earliest = this.get<{ ts: number | null }>('SELECT MIN(ts) AS ts FROM samples');
-			if (earliest?.ts === null || earliest?.ts === undefined) {
-				this.run('DELETE FROM device_samples');
-			} else {
-				this.run('DELETE FROM device_samples WHERE ts < ?', [Number(earliest.ts)]);
 			}
 		}
 
-		const rollupCutoff = at - this.rollupRetentionDays * DAY_MS;
-		this.run('DELETE FROM sample_hourly WHERE hour_ts < ?', [rollupCutoff]);
-		return { rolledUpHours, deletedSamples };
+		const cutoff30m = at - ROLLUP_30M_RETENTION_MS;
+		rolledUpBuckets += this.rollupAggregateTier(ROLLUP_30M_MS, ROLLUP_12H_MS, 'bucket_ts < ?', [
+			cutoff30m,
+		]);
+		this.run('DELETE FROM sample_rollups WHERE resolution_ms = ? AND bucket_ts < ?', [
+			ROLLUP_30M_MS,
+			cutoff30m,
+		]);
+
+		const cutoff12h = at - ROLLUP_12H_RETENTION_MS;
+		rolledUpBuckets += this.rollupAggregateTier(ROLLUP_12H_MS, ROLLUP_24H_MS, 'bucket_ts < ?', [
+			cutoff12h,
+		]);
+		this.run('DELETE FROM sample_rollups WHERE resolution_ms = ? AND bucket_ts < ?', [
+			ROLLUP_12H_MS,
+			cutoff12h,
+		]);
+
+		const maxAgeCutoff = at - ROLLUP_24H_RETENTION_MS;
+		this.run('DELETE FROM sample_rollups WHERE bucket_ts < ?', [maxAgeCutoff]);
+		this.run('DELETE FROM device_samples WHERE ts < ?', [maxAgeCutoff]);
+		this.run('DELETE FROM events WHERE ts < ?', [maxAgeCutoff]);
+		this.run('DELETE FROM device_presence WHERE ts < ?', [maxAgeCutoff]);
+		this.run('DELETE FROM alerts WHERE ts < ?', [maxAgeCutoff]);
+		this.run('DELETE FROM alert_state WHERE last_at < ?', [maxAgeCutoff]);
+
+		return { rolledUpBuckets, deletedSamples };
 	}
 
-	pruneHistory(now = this.now()): { rolledUpHours: number; deletedSamples: number } {
+	pruneHistory(now = this.now()): { rolledUpBuckets: number; deletedSamples: number } {
 		return this.batched(() => this.pruneInternal(now, true));
 	}
 
@@ -1681,91 +1770,116 @@ export class TelemetryStore {
 		return row ? sampleFromRow(row) : null;
 	}
 
-	/**
-	 * Throughput series for a requested range: raw samples are used where
-	 * available, and older periods are filled from retained hourly rollups.
-	 */
+	/** Throughput series across the retained tiers (raw, 30m, 12h, 24h). */
 	getTrafficSeries(hours = 24, now = this.now(), maxPoints = 240): TrafficSeriesPoint[] {
-		const safeHours = Number.isFinite(hours) ? Math.min(24 * 365, Math.max(1, hours)) : 24;
+		const safeHours = Number.isFinite(hours) ? Math.min(7 * 24, Math.max(0.5, hours)) : 24;
 		const cutoff = now - safeHours * HOUR_MS;
-		const points: TrafficSeriesPoint[] = [];
-		const rawRows = this.all<{
-			ts: number;
-			lte_rx_bps: number | null;
-			lte_tx_bps: number | null;
-		}>('SELECT ts, lte_rx_bps, lte_tx_bps FROM samples WHERE ts >= ? ORDER BY ts ASC', [cutoff]);
-
-		if (rawRows.length > 0) {
-			const earliestRawHour = Math.floor(Number(rawRows[0].ts) / HOUR_MS) * HOUR_MS;
-			const hourlyRows = this.all<{
-				hour_ts: number;
-				avg_rx_bps: number | null;
-				avg_tx_bps: number | null;
-			}>(
-				'SELECT hour_ts, avg_rx_bps, avg_tx_bps FROM sample_hourly WHERE hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts ASC',
-				[cutoff, earliestRawHour],
-			);
-			for (const row of hourlyRows) {
-				points.push({
-					t: Number(row.hour_ts),
-					rx: toNullableNumber(row.avg_rx_bps),
-					tx: toNullableNumber(row.avg_tx_bps),
-				});
-			}
-			for (const row of rawRows) {
-				points.push({
-					t: Number(row.ts),
-					rx: toNullableNumber(row.lte_rx_bps),
-					tx: toNullableNumber(row.lte_tx_bps),
-				});
-			}
-		} else {
-			const hourlyRows = this.all<{
-				hour_ts: number;
-				avg_rx_bps: number | null;
-				avg_tx_bps: number | null;
-			}>(
-				'SELECT hour_ts, avg_rx_bps, avg_tx_bps FROM sample_hourly WHERE hour_ts >= ? ORDER BY hour_ts ASC',
-				[cutoff],
-			);
-			for (const row of hourlyRows) {
-				points.push({
-					t: Number(row.hour_ts),
+		const byTime = new Map<number, TrafficSeriesPoint>();
+		const rollupRows = this.all<{
+			bucket_ts: number;
+			avg_rx_bps: number | null;
+			avg_tx_bps: number | null;
+		}>(
+			`SELECT bucket_ts, avg_rx_bps, avg_tx_bps
+			 FROM sample_rollups
+			 WHERE bucket_ts >= ? AND bucket_ts <= ?
+			 ORDER BY bucket_ts ASC, resolution_ms ASC`,
+			[cutoff, now],
+		);
+		for (const row of rollupRows) {
+			const t = Number(row.bucket_ts);
+			if (!byTime.has(t)) {
+				byTime.set(t, {
+					t,
 					rx: toNullableNumber(row.avg_rx_bps),
 					tx: toNullableNumber(row.avg_tx_bps),
 				});
 			}
 		}
-
+		const rawRows = this.all<{
+			ts: number;
+			lte_rx_bps: number | null;
+			lte_tx_bps: number | null;
+		}>('SELECT ts, lte_rx_bps, lte_tx_bps FROM samples WHERE ts >= ? AND ts <= ? ORDER BY ts ASC', [
+			cutoff,
+			now,
+		]);
+		for (const row of rawRows) {
+			byTime.set(Number(row.ts), {
+				t: Number(row.ts),
+				rx: toNullableNumber(row.lte_rx_bps),
+				tx: toNullableNumber(row.lte_tx_bps),
+			});
+		}
+		const points = Array.from(byTime.values()).sort((a, b) => a.t - b.t);
 		return downsamplePoints(points, Math.max(1, Math.trunc(maxPoints)));
 	}
 
-	/** Long-range hourly aggregates retained after raw samples age out. */
-	getHourlyRollups(hours = 24 * 30, now = this.now()): HourlyRollup[] {
-		const cutoff = now - hours * HOUR_MS;
-		const rows = this.all('SELECT * FROM sample_hourly WHERE hour_ts >= ? ORDER BY hour_ts ASC', [
-			cutoff,
-		]);
-		return rows.map((row) => ({
-			t: Number(row.hour_ts),
-			samples: Number(row.samples),
-			avgRxSpeedBps: toNullableNumber(row.avg_rx_bps),
-			maxRxSpeedBps: toNullableNumber(row.max_rx_bps),
-			avgTxSpeedBps: toNullableNumber(row.avg_tx_bps),
-			maxTxSpeedBps: toNullableNumber(row.max_tx_bps),
-			avgSignalLevel: toNullableNumber(row.avg_signal_level),
-			avgRsrp: toNullableNumber(row.avg_rsrp),
-			avgRsrq: toNullableNumber(row.avg_rsrq),
-			avgSnr: toNullableNumber(row.avg_snr),
-			minSnr: toNullableNumber(row.min_snr),
-			connectedPercent: toNullableNumber(row.connected_pct),
-			minDataUsedBytes: toNullableNumber(row.min_data_used_bytes),
-			maxDataUsedBytes: toNullableNumber(row.max_data_used_bytes),
-		}));
+	private collectSignalPoints(cutoff: number, now: number): SignalSample[] {
+		const points: SignalSample[] = [];
+		const rollupRows = this.all<{
+			bucket_ts: number;
+			avg_signal_level: number | null;
+			avg_rsrp: number | null;
+			avg_rsrq: number | null;
+			avg_snr: number | null;
+		}>(
+			`SELECT bucket_ts, avg_signal_level, avg_rsrp, avg_rsrq, avg_snr
+			 FROM sample_rollups
+			 WHERE bucket_ts >= ? AND bucket_ts <= ?
+			 ORDER BY bucket_ts ASC, resolution_ms ASC`,
+			[cutoff, now],
+		);
+		const seen = new Set<number>();
+		for (const row of rollupRows) {
+			const t = Number(row.bucket_ts);
+			if (seen.has(t)) continue;
+			seen.add(t);
+			points.push({
+				t,
+				rsrp: toNullableNumber(row.avg_rsrp),
+				rsrq: toNullableNumber(row.avg_rsrq),
+				snr: toNullableNumber(row.avg_snr),
+				signalLevel: toNullableNumber(row.avg_signal_level),
+			});
+		}
+		const rawRows = this.all<{
+			ts: number;
+			lte_rsrp: number | null;
+			lte_rsrq: number | null;
+			lte_snr: number | null;
+			lte_signal_level: number | null;
+		}>(
+			`SELECT ts, lte_rsrp, lte_rsrq, lte_snr, lte_signal_level
+			 FROM samples WHERE ts >= ? AND ts <= ? ORDER BY ts ASC`,
+			[cutoff, now],
+		);
+		for (const row of rawRows) {
+			points.push({
+				t: Number(row.ts),
+				rsrp: toNullableNumber(row.lte_rsrp),
+				rsrq: toNullableNumber(row.lte_rsrq),
+				snr: toNullableNumber(row.lte_snr),
+				signalLevel: toNullableNumber(row.lte_signal_level),
+			});
+		}
+		return points.sort((a, b) => a.t - b.t);
 	}
 
-	getSignalHistory(hours = 24, now = this.now()): SignalSample[] {
-		const cutoff = now - hours * HOUR_MS;
+	getSignalHistory(
+		hours = 24,
+		now = this.now(),
+		maxPoints = MAX_SIGNAL_HISTORY_POINTS,
+	): SignalSample[] {
+		const safeHours = Number.isFinite(hours) ? Math.min(7 * 24, Math.max(0.5, hours)) : 24;
+		const cutoff = now - safeHours * HOUR_MS;
+		const points = this.collectSignalPoints(cutoff, now);
+		return downsampleSignalPoints(points, Math.max(1, Math.trunc(maxPoints)));
+	}
+
+	getRecentSignalSamples(limit = 6): SignalSample[] {
+		const safeLimit = Math.max(0, Math.trunc(limit));
+		if (safeLimit === 0) return [];
 		const rows = this.all<{
 			ts: number;
 			lte_rsrp: number | null;
@@ -1774,16 +1888,18 @@ export class TelemetryStore {
 			lte_signal_level: number | null;
 		}>(
 			`SELECT ts, lte_rsrp, lte_rsrq, lte_snr, lte_signal_level
-			 FROM samples WHERE ts >= ? ORDER BY ts ASC`,
-			[cutoff],
+			 FROM samples ORDER BY ts DESC LIMIT ?`,
+			[safeLimit],
 		);
-		return rows.map((row) => ({
-			t: Number(row.ts),
-			rsrp: toNullableNumber(row.lte_rsrp),
-			rsrq: toNullableNumber(row.lte_rsrq),
-			snr: toNullableNumber(row.lte_snr),
-			signalLevel: toNullableNumber(row.lte_signal_level),
-		}));
+		return rows
+			.map((row) => ({
+				t: Number(row.ts),
+				rsrp: toNullableNumber(row.lte_rsrp),
+				rsrq: toNullableNumber(row.lte_rsrq),
+				snr: toNullableNumber(row.lte_snr),
+				signalLevel: toNullableNumber(row.lte_signal_level),
+			}))
+			.reverse();
 	}
 
 	getSummary(now = this.now()): TrafficSummary {

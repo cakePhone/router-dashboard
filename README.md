@@ -85,7 +85,7 @@ PORT=3000
 # ROUTER_SESSION_TTL_MS=120000
 # ROUTER_SNAPSHOT_TTL_MS=2500
 # DASHBOARD_DATA_DIR=./data
-# TELEMETRY_INTERVAL_MS=15000
+# TELEMETRY_INTERVAL_MS=1000
 # TELEMETRY_DB_FLUSH_MS=60000
 # UNSPLASH_ACCESS_KEY=your-unsplash-access-key
 # UNSPLASH_QUERY=abstract
@@ -98,14 +98,16 @@ characters and dotenv-style parsers truncate at the first inner quote.
 
 `DASHBOARD_DATA_DIR` holds saved settings, device aliases/groups, presence
 history, events, alerts and traffic history. `TELEMETRY_INTERVAL_MS` controls
-how often the router is sampled for history (default 15s, minimum 15s).
+how often the router is sampled for history (default 1s, minimum 1s).
 `TELEMETRY_DB_FLUSH_MS` controls how often saved history is written to disk
 (default 60s; set `0` to save after each change). Sampling starts on the first
 request.
 
-History keeps 7 days of individual samples and rolls older samples into hourly
-averages for 365 days. Older saved data is imported once on first start; the
-original file is left untouched.
+History keeps 1-second samples for 30 minutes, then rolls them up into
+30-minute averages for 12 hours, 12-hour averages for 24 hours, and 24-hour
+averages for 7 days. Data older than 7 days is discarded, including samples,
+rollups, events, presence history, device samples and alerts. Older saved data
+is imported once on first start; the original file is left untouched.
 
 ### Demo mode
 
@@ -257,7 +259,7 @@ graph LR
 - `src/lib/server/router/client.ts` owns login, session, cookie jar, request queue, snapshot caching, mock mode and action orchestration.
 - `src/lib/server/router/capabilities.ts` feature-availability source of truth.
 - `src/lib/server/router/mock.ts` demo router state.
-- `src/lib/server/telemetry/store.ts` saved time-series history: router samples, hourly averages, per-device samples/presence, events, alerts and thresholds.
+- `src/lib/server/telemetry/store.ts` saved time-series history: 1s raw router samples, 30m/12h/24h rollups (7-day cap), per-device samples/presence, events, alerts and thresholds.
 - `src/lib/server/telemetry/collector.ts` background sampler started lazily from `hooks.server.ts`.
 - `src/lib/server/realtime/hub.ts` and `bridge.ts` fan out router snapshots and telemetry/route topic updates over one shared SSE stream per browser tab (`/api/stream`).
 - `src/lib/live.svelte.ts` and `realtime.svelte.ts` keep the client connection, snapshot and per-topic resources in sync without manual refresh buttons.

@@ -441,7 +441,7 @@ describe('TelemetryStore', () => {
 			const version = check.query("SELECT value FROM meta WHERE key = 'schema_version'").get() as {
 				value: string;
 			};
-			expect(version.value).toBe('2');
+			expect(version.value).toBe('3');
 		} finally {
 			check.close();
 		}
@@ -495,16 +495,10 @@ describe('TelemetryStore', () => {
 		}
 	});
 
-	it('rolls old raw samples into merged hourly aggregates and trims device history', () => {
+	it('rolls raw throughput through 30m, 12h and 24h tiers and discards past 7 days', () => {
 		const file = join(dir, 'telemetry.sqlite');
 		const day = Date.UTC(2026, 11, 20, 12, 0, 0);
-		const oldBase = day - 2 * 86_400_000;
-		const store = openStore(file, {
-			now: () => day,
-			retentionDays: 1,
-			rollupRetentionDays: 365,
-			maxSamples: 100,
-		});
+		const store = openStore(file, { now: () => day, maxSamples: 100 });
 
 		const sampleAt = (
 			at: number,
@@ -525,42 +519,63 @@ describe('TelemetryStore', () => {
 				},
 			});
 
-		store.recordSnapshot(sampleAt(oldBase, 1000, 500, -80, 20, 1000), oldBase);
-		store.recordSnapshot(sampleAt(oldBase + 60_000, 2000, 700, -70, 10, 2000), oldBase + 60_000);
+		// A sample older than 7 days is discarded even after tier rollups.
+		store.recordSnapshot(
+			sampleAt(day - 8 * 86_400_000, 9000, 900, -50, 1, 1),
+			day - 8 * 86_400_000,
+		);
+		// A 24h-tier sample (3 days old).
+		store.recordSnapshot(
+			sampleAt(day - 3 * 86_400_000, 4000, 900, -65, 8, 400),
+			day - 3 * 86_400_000,
+		);
+		// A 12h-tier sample (18 hours old).
+		store.recordSnapshot(
+			sampleAt(day - 18 * 3_600_000, 3000, 800, -70, 9, 300),
+			day - 18 * 3_600_000,
+		);
+		// Two 30m-tier samples in the same bucket (2 hours old).
+		store.recordSnapshot(
+			sampleAt(day - 2 * 3_600_000, 1000, 500, -80, 20, 100),
+			day - 2 * 3_600_000,
+		);
+		store.recordSnapshot(
+			sampleAt(day - 2 * 3_600_000 + 60_000, 2000, 700, -70, 10, 200),
+			day - 2 * 3_600_000 + 60_000,
+		);
+		// Recent raw sample (within 30 minutes).
+		store.recordSnapshot(sampleAt(day - 5_000, 100, 50, -78, 18, 500), day - 5_000);
 
-		const firstPrune = store.pruneHistory(day);
-		expect(firstPrune).toEqual({ rolledUpHours: 1, deletedSamples: 2 });
-		expect(store.getHourlyRollups(24 * 30, day)).toHaveLength(1);
+		store.pruneHistory(day);
+		// Expired raw data is gone; raw now only holds the recent sample.
+		expect(store.getSamples(24, day).map((sample) => sample.t)).toEqual([day - 5_000]);
 
-		// A late old sample in the same hour merges into the existing hourly rollup.
-		store.recordSnapshot(sampleAt(oldBase + 120_000, 6000, 900, -60, 5, 3000), oldBase + 120_000);
+		store.recordSnapshot(
+			sampleAt(day - 2 * 3_600_000 + 120_000, 6000, 900, -60, 5, 600),
+			day - 2 * 3_600_000 + 120_000,
+		);
 		const secondPrune = store.pruneHistory(day);
-		expect(secondPrune).toEqual({ rolledUpHours: 1, deletedSamples: 1 });
+		expect(secondPrune.deletedSamples).toBe(1);
 
-		store.recordSnapshot(sampleAt(day, 100, 50, -78, 18, 4000), day);
-
-		expect(store.getSamples(48, day).map((sample) => sample.t)).toEqual([day]);
-		const series = store.getTrafficSeries(24 * 30, day);
-		const rollupT = Math.floor(oldBase / 3_600_000) * 3_600_000;
+		const series = store.getTrafficSeries(168, day);
 		expect(series).toEqual([
-			{ t: rollupT, rx: 3000, tx: 700 },
-			{ t: day, rx: 100, tx: 50 },
+			{ t: day - 3 * 86_400_000 - 12 * 3_600_000, rx: 4000, tx: 900 },
+			{ t: day - 24 * 3_600_000, rx: 3000, tx: 800 },
+			{ t: day - 2 * 3_600_000, rx: 3000, tx: 700 },
+			{ t: day - 5_000, rx: 100, tx: 50 },
 		]);
-		expect(store.getTrafficSeries(24, day)).toEqual([{ t: day, rx: 100, tx: 50 }]);
-		const rollups = store.getHourlyRollups(24 * 30, day);
-		expect(rollups).toHaveLength(1);
-		expect(rollups[0]).toMatchObject({
-			t: Math.floor(oldBase / 3_600_000) * 3_600_000,
-			samples: 3,
-			avgRxSpeedBps: 3000,
-			maxRxSpeedBps: 6000,
-			avgTxSpeedBps: 700,
-			maxTxSpeedBps: 900,
-			avgRsrp: -70,
-			minSnr: 5,
-			connectedPercent: 100,
-		});
-		expect(rollups[0].avgSnr).toBeCloseTo(35 / 3, 6);
+
+		const signal = store.getSignalHistory(24, day);
+		expect(signal).toEqual(
+			expect.arrayContaining([
+				{ t: day - 24 * 3_600_000, rsrp: -70, rsrq: -9, snr: 9, signalLevel: 4 },
+				{ t: day - 2 * 3_600_000, rsrp: -70, rsrq: -9, snr: 35 / 3, signalLevel: 4 },
+				{ t: day - 5_000, rsrp: -78, rsrq: -9, snr: 18, signalLevel: 4 },
+			]),
+		);
+		expect(store.getRecentSignalSamples(1)).toEqual([
+			{ t: day - 5_000, rsrp: -78, rsrq: -9, snr: 18, signalLevel: 4 },
+		]);
 
 		store.flush();
 		store.close();
@@ -569,8 +584,36 @@ describe('TelemetryStore', () => {
 			const count = (table: string) =>
 				(raw.query(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c;
 			expect(count('samples')).toBe(1);
-			expect(count('sample_hourly')).toBe(1);
-			expect(count('device_samples')).toBe(1);
+			expect(count('sample_rollups')).toBe(3);
+			const hourly = raw
+				.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sample_hourly'")
+				.get();
+			expect(hourly).toBeNull();
+			const rollups = raw
+				.query(
+					'SELECT resolution_ms, samples, avg_rx_bps, avg_tx_bps FROM sample_rollups ORDER BY resolution_ms ASC',
+				)
+				.all() as Array<Record<string, unknown>>;
+			expect(rollups).toEqual([
+				{
+					resolution_ms: 1_800_000,
+					samples: 3,
+					avg_rx_bps: 3000,
+					avg_tx_bps: 700,
+				},
+				{
+					resolution_ms: 43_200_000,
+					samples: 1,
+					avg_rx_bps: 3000,
+					avg_tx_bps: 800,
+				},
+				{
+					resolution_ms: 86_400_000,
+					samples: 1,
+					avg_rx_bps: 4000,
+					avg_tx_bps: 900,
+				},
+			]);
 		} finally {
 			raw.close();
 		}

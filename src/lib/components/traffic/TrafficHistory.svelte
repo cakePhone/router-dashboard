@@ -13,8 +13,6 @@
 
   type SeriesPoint = { t: number; rx: number | null; tx: number | null };
 
-  const DAY_MS = 24 * 60 * 60 * 1000;
-
   let {
     history,
     mode,
@@ -26,61 +24,21 @@
   let dayPoints = $state<SeriesPoint[] | null>(null);
   let dayLoading = $state(true);
   let dayError = $state<unknown>(null);
-  let historyPending = true;
-  let pendingSamples: SeriesPoint[] = [];
-
-  function upsertPoint(points: SeriesPoint[], point: SeriesPoint): SeriesPoint[] {
-    const last = points[points.length - 1];
-    if (!last) return [point];
-    let next: SeriesPoint[];
-    if (point.t === last.t) {
-      next = [...points.slice(0, -1), point];
-    } else if (point.t > last.t) {
-      next = [...points, point];
-    } else {
-      const existingIndex = points.findIndex((item) => item.t === point.t);
-      if (existingIndex !== -1) {
-        next = points.slice();
-        next[existingIndex] = point;
-      } else {
-        const insertAt = points.findIndex((item) => item.t > point.t);
-        next =
-          insertAt === -1
-            ? [...points, point]
-            : [...points.slice(0, insertAt), point, ...points.slice(insertAt)];
-      }
-    }
-    const newest = next[next.length - 1].t;
-    const cutoff = newest - DAY_MS;
-    let start = 0;
-    while (start < next.length - 1 && next[start].t < cutoff) start += 1;
-    return start > 0 ? next.slice(start) : next;
-  }
-
-  function applyPending(points: SeriesPoint[]): SeriesPoint[] {
-    let merged = points;
-    for (const point of pendingSamples) merged = upsertPoint(merged, point);
-    pendingSamples = [];
-    return merged;
-  }
 
   $effect(() => {
     const promise = history;
     let active = true;
-    historyPending = true;
     if (untrack(() => dayPoints === null)) dayLoading = true;
     dayError = null;
     promise.then(
       (points) => {
         if (!active) return;
-        dayPoints = applyPending(points);
-        historyPending = false;
+        dayPoints = points;
         dayLoading = false;
       },
       (error) => {
         if (!active) return;
-        dayPoints = applyPending([]);
-        historyPending = false;
+        dayPoints = [];
         dayError = error;
         dayLoading = false;
       },
@@ -90,27 +48,11 @@
     };
   });
 
-  $effect(() =>
-    liveStore.onTopic<TrafficSample>(REALTIME_TOPICS.trafficSample, (sample) => {
-      const point: SeriesPoint = {
-        t: sample.t,
-        rx: sample.rxSpeedBps,
-        tx: sample.txSpeedBps,
-      };
-      if (historyPending || dayPoints === null) {
-        pendingSamples.push(point);
-        return;
-      }
-      dayPoints = upsertPoint(dayPoints, point);
-    }),
-  );
-
   const RANGE_OPTIONS = [
+    { hours: 0.5, label: '30-minute', short: '30m' },
+    { hours: 12, label: '12-hour', short: '12h' },
     { hours: 24, label: '24-hour', short: '24h' },
     { hours: 168, label: '7-day', short: '7d' },
-    { hours: 720, label: '30-day', short: '30d' },
-    { hours: 2160, label: '90-day', short: '90d' },
-    { hours: 8760, label: '1-year', short: '1y' },
   ] as const;
 
   type RangeHours = (typeof RANGE_OPTIONS)[number]['hours'];
@@ -122,11 +64,20 @@
   let rangeRequestId = 0;
 
   const activeRange = $derived(
-    RANGE_OPTIONS.find((option) => option.hours === rangeHours) ?? RANGE_OPTIONS[0],
+    RANGE_OPTIONS.find((option) => option.hours === rangeHours) ?? RANGE_OPTIONS[2],
   );
 
   function formatRate(value: number): string {
     return formatBitrate(value);
+  }
+
+  async function fetchSeries(hours: number): Promise<SeriesPoint[]> {
+    const response = await fetch(`/api/traffic?hours=${hours}&seriesOnly=1`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error(`History request failed (${response.status}).`);
+    const payload = (await response.json()) as { series?: SeriesPoint[] };
+    return Array.isArray(payload.series) ? payload.series : [];
   }
 
   async function selectRange(hours: RangeHours) {
@@ -142,13 +93,9 @@
     rangeLoading = true;
     const requestId = ++rangeRequestId;
     try {
-      const response = await fetch(`/api/traffic?hours=${hours}&seriesOnly=1`, {
-        headers: { Accept: 'application/json' },
-      });
-      if (!response.ok) throw new Error(`History request failed (${response.status}).`);
-      const payload = (await response.json()) as { series?: SeriesPoint[] };
+      const series = await fetchSeries(hours);
       if (requestId !== rangeRequestId) return;
-      rangeSeries = Array.isArray(payload.series) ? payload.series : [];
+      rangeSeries = series;
     } catch (error) {
       if (requestId !== rangeRequestId) return;
       rangeSeries = [];
@@ -157,6 +104,49 @@
       if (requestId === rangeRequestId) rangeLoading = false;
     }
   }
+
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let refreshInFlight = false;
+
+  async function refreshActiveSeries() {
+    if (refreshInFlight) return;
+    refreshInFlight = true;
+    const hours = rangeHours;
+    try {
+      const series = await fetchSeries(hours);
+      if (hours !== rangeHours) return;
+      if (hours === 24) {
+        dayPoints = series;
+        dayError = null;
+      } else {
+        rangeSeries = series;
+        rangeError = null;
+      }
+    } catch (error) {
+      if (hours !== rangeHours) return;
+      if (hours === 24) dayError = error;
+      else rangeError = error instanceof Error ? error.message : 'Could not load history range.';
+    } finally {
+      refreshInFlight = false;
+    }
+  }
+
+  $effect(() => {
+    const stop = liveStore.onTopic<TrafficSample>(REALTIME_TOPICS.trafficSample, () => {
+      if (refreshTimer !== null) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        void refreshActiveSeries();
+      }, 10_000);
+    });
+    return () => {
+      stop();
+      if (refreshTimer !== null) {
+        clearTimeout(refreshTimer);
+        refreshTimer = null;
+      }
+    };
+  });
 </script>
 
 <GlassPanel padding="lg">

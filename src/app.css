@@ -243,3 +243,11 @@
 		transition-duration: 0.001ms !important;
 	}
 }
+
+@layer utilities {
+	@media (max-width: 639px) {
+		.page-actions:not(:has(> :not(.max-sm\:hidden))) {
+			display: none;
+		}
+	}
+}

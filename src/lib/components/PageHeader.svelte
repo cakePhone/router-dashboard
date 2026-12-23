@@ -38,6 +38,6 @@
     {/if}
   </div>
   {#if actions}
-    <div class="flex flex-wrap items-center gap-2 empty:hidden max-sm:w-full">{@render actions()}</div>
+    <div class="page-actions flex flex-wrap items-center gap-2 max-sm:w-full">{@render actions()}</div>
   {/if}
 </header>

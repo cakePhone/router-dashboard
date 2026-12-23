@@ -42,7 +42,7 @@
 </script>
 
 {#if devices.length === 0}
-  <EmptyState title={emptyLabel} class="[&_svg]:size-7" />
+  <EmptyState title={emptyLabel} compact={compact} class="[&_svg]:size-7" />
 {:else}
   <div class="grid gap-1.5">
     {#each devices as device (device.mac)}

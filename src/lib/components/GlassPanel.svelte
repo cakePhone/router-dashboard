@@ -22,7 +22,7 @@
 
 <svelte:element
   this={as}
-  class={cn('glass overflow-clip', tones[tone], paddings[padding], className)}
+  class={cn('glass min-w-0 overflow-clip', tones[tone], paddings[padding], className)}
 >
   {@render children()}
 </svelte:element>

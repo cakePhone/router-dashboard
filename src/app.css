@@ -204,6 +204,24 @@
 			background: rgb(24 24 24 / 0.94);
 		}
 	}
+
+	/* Touch and narrow screens: drop expensive backdrop blur and use denser panels. */
+	@media (max-width: 980px), (pointer: coarse) {
+		.glass {
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+			background: color-mix(in oklch, var(--wallpaper-color) 12%, rgb(22 22 22 / 0.9));
+			box-shadow: 0 12px 30px -24px rgb(0 0 0 / 0.7);
+		}
+
+		.glass-soft {
+			background: color-mix(in oklch, var(--wallpaper-color) 10%, rgb(24 24 24 / 0.84));
+		}
+
+		.glass-strong {
+			background: color-mix(in oklch, var(--wallpaper-color) 10%, rgb(16 16 16 / 0.94));
+		}
+	}
 }
 
 /* View transitions */
